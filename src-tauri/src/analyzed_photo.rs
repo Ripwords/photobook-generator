@@ -95,10 +95,8 @@ impl PartialAnalyzedPhoto {
 /// features (minus `phash`, which JavaScript cannot hold exactly) plus the
 /// whole-set derivations `commands::finalize_photos` stamps on.
 ///
-/// The webview reads few of these fields, but it hands the whole array back
-/// to `generate_book`, which builds the book from `faces`, `palette`,
-/// `saliencyBox`, `featurePrint` and the rest. Forward these objects as they
-/// came; never rebuild one from the fields a screen happens to use.
+/// The webview reads few of these fields and never sends them back:
+/// `generate_book` builds from the run's photos as Rust cached them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

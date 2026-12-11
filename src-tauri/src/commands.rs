@@ -1042,10 +1042,12 @@ async fn analyze_folders_gated(
     }
 
     // Cached BEFORE the summary is handed over, so the first override toggle
-    // cannot race the analysis that produced the photos it names. A parse
-    // failure here is not fatal: it costs the cheap override path, not the
-    // analysis, and `photos_from_records` reports the same failure loudly at
-    // the point a book is actually generated.
+    // cannot race the analysis that produced the photos it names. Every
+    // command that judges or builds from this set reads it here, generating
+    // included. A parse failure cannot happen in practice -- `engine_can_read`
+    // already refused any record the engine cannot read -- and is logged
+    // rather than failing an analysis that succeeded; those commands then
+    // answer "analyse the folders again".
     match photos_from_records(&ok) {
         Ok(parsed) => match app.state::<AppState>().analysed.lock() {
             Ok(mut runs) => runs.insert(run_id, parsed),
@@ -2048,9 +2050,8 @@ pub async fn apply_photo_overrides(
 /// Reads the photo set cached by `analyze_folders` rather than taking it from
 /// the webview: this is re-run on every override toggle, and re-uploading
 /// several megabytes of feature records to answer "how many keepers now?" is
-/// what made the toggle unusable on a real folder. `generate_book` still
-/// takes the array, because it runs once and is the call that must not depend
-/// on a cache being warm.
+/// what made the toggle unusable on a real folder. `generate_book` reads the
+/// same cache, so the book is built from the set this answered about.
 #[tauri::command]
 pub async fn recommend_book(
     app: AppHandle,
@@ -2122,10 +2123,17 @@ pub fn default_print_spec() -> PrintSpec {
 }
 
 /// Assembles a book and saves it as a project, returning its id.
+///
+/// Builds from run `run_id`'s photos as `analyze_folders` cached them, the
+/// set `recommend_book` answered about. They used to be uploaded back from
+/// the webview instead: ~16 MB of JSON for a 2,784-photo folder, measured at
+/// ~40 ms of serialising and parsing on each side, for photos Rust already
+/// held. A run that was forgotten fails with `AnalysedRuns::get`'s "analyse
+/// the folders again", as every other command reading the cache does.
 #[tauri::command]
 pub async fn generate_book(
     app: AppHandle,
-    photos: Vec<serde_json::Value>,
+    run_id: u64,
     pages: Option<u32>,
     name: String,
     source_folders: Vec<String>,
@@ -2150,7 +2158,7 @@ pub async fn generate_book(
     tauri::async_runtime::spawn_blocking(move || {
         let lib = load_library(&app)?;
         let weights = load_weights(&app);
-        let parsed = photos_from_records(&photos)?;
+        let parsed = cached_photos(&app, run_id)?;
         let overrides = overrides.unwrap_or_default();
         let pages =
             pages.unwrap_or_else(|| recommend_pages(crate::book::cull::cull(&parsed, &overrides).len(), &lib));
@@ -5751,8 +5759,8 @@ mod tests {
         Library::load(&dir).expect("the frozen fixture library must decompose")
     }
 
-    /// One record in the shape `finalize_photos` hands the webview -- which is
-    /// exactly the shape the webview hands back to `generate_book`.
+    /// One record in the shape `finalize_photos` returns -- which is exactly
+    /// what `analyze_folders` parses into the run `generate_book` reads.
     fn photo_record(i: usize, is_utility: bool, dup: u32, event: u32) -> serde_json::Value {
         serde_json::json!({
             "status": "ok",

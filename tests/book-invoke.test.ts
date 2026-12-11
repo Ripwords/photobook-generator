@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
-import type { AnalyzedPhoto, EventTiers, PhotoOverrides } from "../app/types/features";
+import type { EventTiers, PhotoOverrides } from "../app/types/features";
 import type { BookOptions } from "../app/types/book";
 import type { PrintSpec } from "../app/types/printSpec";
 
@@ -26,24 +26,6 @@ const TIERS: EventTiers = { abc123: "featured" };
 const OVERRIDES: PhotoOverrides = { abc123: "include" };
 const BOOK_OPTIONS: BookOptions = { places: false, featuredFloor: 6, briefCap: 2 };
 
-function photo(hash: string): AnalyzedPhoto {
-  return {
-    status: "ok",
-    path: `/p/${hash}.jpg`,
-    hash,
-    width: 4032,
-    height: 3024,
-    isUtility: false,
-    faceCount: 0,
-    sceneTags: [],
-    aestheticPct: 50,
-    sharpnessPct: 50,
-    nearDupCluster: 1,
-    eventCluster: 1,
-    kept: true,
-  };
-}
-
 describe("useBook invoke payloads", () => {
   beforeEach(() => {
     invoke.mockReset();
@@ -51,7 +33,7 @@ describe("useBook invoke payloads", () => {
   });
 
   it("sends tiers and options to recommend_book", async () => {
-    const { refreshRecommendation } = useBook(ref([photo("abc123")]), ref(["/f"]), ref(OVERRIDES), ref(TIERS), ref(7));
+    const { refreshRecommendation } = useBook(ref(["/f"]), ref(OVERRIDES), ref(TIERS), ref(7));
 
     await refreshRecommendation(BOOK_OPTIONS);
 
@@ -62,10 +44,25 @@ describe("useBook invoke payloads", () => {
   });
 
   it("sends tiers to generate_book", async () => {
-    const { generate } = useBook(ref([photo("abc123")]), ref(["/f"]), ref(OVERRIDES), ref(TIERS), ref(7));
+    const { generate } = useBook(ref(["/f"]), ref(OVERRIDES), ref(TIERS), ref(7));
 
     await generate("My book", 20, null as PrintSpec | null, BOOK_OPTIONS);
 
     expect(invoke).toHaveBeenCalledWith("generate_book", expect.objectContaining({ tiers: TIERS }));
+  });
+
+  /**
+   * The analysed set stays in Rust (`AnalysedRuns`), exactly as for
+   * `recommend_book`. Uploading it again was ~16 MB of JSON for a
+   * 2,800-photo folder, serialised in the webview and parsed in Rust.
+   */
+  it("names the analysed run to generate_book instead of uploading the photos", async () => {
+    const { generate } = useBook(ref(["/f"]), ref(OVERRIDES), ref(TIERS), ref(7));
+
+    await generate("My book", 20, null as PrintSpec | null, BOOK_OPTIONS);
+
+    const [, args] = invoke.mock.calls.find(([command]) => command === "generate_book") ?? [];
+    expect(args).toMatchObject({ runId: 7 });
+    expect(args).not.toHaveProperty("photos");
   });
 });

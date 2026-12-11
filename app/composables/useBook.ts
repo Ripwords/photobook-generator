@@ -27,7 +27,7 @@ import {
   type ProjectDetail,
 } from "~/types/book";
 import type { BookEdit, BookLayout, HistoryStatus, HistoryStep } from "~/types/preview";
-import type { AnalyzedPhoto, EventTiers, PhotoOverrides } from "~/types/features";
+import type { EventTiers, PhotoOverrides } from "~/types/features";
 import type { PrintSpec } from "~/types/printSpec";
 import type { BookOptions } from "~/types/book";
 
@@ -36,12 +36,11 @@ import type { BookOptions } from "~/types/book";
  * how long the book should be, generating and saving it, exporting it, and
  * the list of books already saved.
  *
- * `recommend_book` and `generate_book` are passed the analysed photos back
- * rather than re-reading them in Rust: `aestheticPct`, `sharpnessPct`,
- * `nearDupCluster` and `eventCluster` are whole-set derivations computed
- * once by `finalize_photos` and never persisted (the SQLite cache stores
- * per-photo features only), so the webview's copy is the only place they
- * exist.
+ * `recommend_book` and `generate_book` are passed the analysis's `runId`,
+ * never the photos: Rust keeps every analysed set it handed out
+ * (`AnalysedRuns`), whole-set derivations included, until the draft is
+ * generated or discarded. Uploading the set instead was ~16 MB of JSON for a
+ * 2,800-photo folder, stringified here and parsed again in Rust.
  *
  * `export_book` is NOT passed them. Generating a book persists the content
  * hash of every photo it was assembled against, and export rebuilds the
@@ -53,7 +52,6 @@ import type { BookOptions } from "~/types/book";
  * and exports a saved book, and never generates one.
  */
 export function useBook(
-  photos: Ref<AnalyzedPhoto[]> = ref([]),
   folders: Ref<string[]> = ref([]),
   /**
    * The user's own include/exclude decisions. Sent with BOTH commands:
@@ -162,7 +160,7 @@ export function useBook(
       // Generation SAVES: the returned id is a row that already exists, so
       // quitting here cannot lose the book.
       const result = await call("generate_book", {
-        photos: photos.value,
+        runId: runId.value,
         pages,
         name,
         sourceFolders: folders.value,

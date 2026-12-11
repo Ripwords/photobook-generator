@@ -29,7 +29,7 @@ const {
   replacing = null,
   located = null,
 } = defineProps<{
-  /** The analysed photos, exactly as Rust sent them -- see `useBook`. */
+  /** The analysed photos, for the counts the screen shows. Generating reads them from Rust by `runId`. */
   photos?: AnalyzedPhoto[];
   /** The user's own include/exclude decisions, persisted with the project by `generate_book`. */
   overrides?: PhotoOverrides;
@@ -65,7 +65,6 @@ const emit = defineEmits<{
 // `toRef` rather than passing the props straight through: `useBook` holds
 // these across async command calls, and a plain value captured at setup time
 // would go stale the moment the user analyses a different folder.
-const photosRef = toRef(() => photos);
 const foldersRef = toRef(() => folders);
 const overridesRef = toRef(() => overrides);
 const tiersRef = toRef(() => tiers);
@@ -80,7 +79,7 @@ const {
   generate,
   deleteProject,
   reset,
-} = useBook(photosRef, foldersRef, overridesRef, tiersRef, runIdRef);
+} = useBook(foldersRef, overridesRef, tiersRef, runIdRef);
 
 /**
  * The draft's print size, owned by its job so it survives a restart. `null`
