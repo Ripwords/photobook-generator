@@ -295,19 +295,41 @@ like a story is the user's call.
      pinned against `generate_handler!` (`tests/ipc-commands.test.ts`), but nothing proves
      each result type.
   2. Command rejections are untyped.
-  3. `generate_book`'s `photos` argument is still `Vec<Value>` in Rust.
-  4. The fixture `satisfies` check (`tests/types/wire-fixtures.ts`) widens JSON strings, so
+  3. The fixture `satisfies` check (`tests/types/wire-fixtures.ts`) widens JSON strings, so
      it cannot check a variant's tag.
-  5. The webview receives about 5.3 KB per photo it never reads (4.1 KB of it
-     `featurePrint`), only to send it back to `generate_book`, and the analysis summary is
-     sent twice. Under measurement in the performance pass.
+- **Performance pass, 2026-12-11** (measured on Iceland 25, 2,784 photos, release build;
+  numbers are in each `perf:` commit message):
+  - `generate_book` takes `runId` and builds from `AnalysedRuns`. The webview no longer
+    sends the photos back (16.2 MB and about 39 ms per generate before).
+  - `AnalyzedPhoto` carries only the fields the webview reads: 689 B per photo, down from
+    5,814. `featurePrint`, `palette`, `faces`, `saliencyBox`, clipping and the raw scores
+    stay in Rust. **Add a field only when a screen reads it.** The old note that the feature
+    print round-trips through the webview from `finalize_photos` to `generate_book` is no
+    longer true.
+  - `layout_of` and `edit_book` read a saved book's records once (`ResolvedPhotos`).
+    `book_layout` went from 61 to 30 ms, `edit_book` from 93 to 31 ms.
+  - Measured and not fixed:
+    - The summary still goes out twice (`Done` event and command return): about 3 ms and
+      1.9 MB.
+    - ARW analysis is bound by reading the file off the drive (about 210 ms per 25 MB file
+      over USB). The sidecar's second hash read hits the disk cache (about 9 ms).
+    - The HEIC full-decode fallback costs nothing measurable.
+    - The first folder listing on an external exFAT drive is about 600 ms of a warm
+      re-analysis.
+  - Known: a crop read back from `book_json` can be one float step off from the one
+    `edit_book` answered with, because serde_json's default float parser isn't exact on
+    the way back in.
+- `scripts/benchmark.sh` counts macOS's hidden `._*` AppleDouble files as photos (71 of the
+  first 100 entries in an exFAT camera folder). The app's own scan skips them; the script
+  does not.
 - Two byte-identical files in the same scan both go to the sidecar; the cache dedupes only
   across runs.
 - `SidecarPool`'s respawn-on-crash path is untested (needs a live `AppHandle`).
 - Per-tile sharpness normalises by raw min/max luma (`Metrics.swift`), which one hot pixel
   can saturate. `contrast` had the same flaw and became p5–p95 in v3.
 - `ImageLoader` decodes twice when a source's long edge is under `analysisMaxPixel` (PNGs,
-  web-sized JPEGs, scans). Performance only. Guard: skip pass 2 when
+  web-sized JPEGs, scans). Performance only, and no camera file in the real library is that
+  small, so it was left alone in the 2026-12-11 pass. Guard if needed: skip pass 2 when
   `min(sourceLongEdge, maxPixel) <= returnedLongEdge`.
 - An undated photo folded into a dated chapter prints first: `instant()` is `None` and sorts
   first (`pack.rs`).
