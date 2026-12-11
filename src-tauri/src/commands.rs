@@ -3,6 +3,7 @@ use crate::agent::keys::{self, KeyStatus, KeyStore, KeychainStore, Provider};
 use crate::agent::request::{ModelEvent, ModelRequestError, ModelRequests, Outbound};
 use crate::agent::edit::AgentError;
 use crate::agent::view::{AgentView, SourcePhoto};
+use crate::analyzed_photo::{AnalyzedPhoto, PartialAnalyzedPhoto};
 use crate::book::cull::{Overrides, Photo};
 use crate::book::events::{EventTiers, Tier, TierOverflow};
 use crate::book::history::{edit_label, HistoryStatus, Step};
@@ -19,7 +20,7 @@ use crate::project::{ExportRecord, Project};
 use crate::protocol::{ExportItem, OutputFormat};
 use crate::templates::{Library, Weights};
 use crate::{cluster, db::{Db, FileStamp}, ranking, sidecar::SidecarPool};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Read;
@@ -237,13 +238,8 @@ impl AppState {
     }
 }
 
-/// Wire-compatible counterpart of `AnalyzedPhoto`/`AnalysisSummary` in
-/// `app/types/features.ts`. `photos` is untyped `serde_json::Value` on
-/// purpose (Phase 2 adds fields here), so there is no compiler check linking
-/// the two sides: a field rename on either side is a silent `undefined` at
-/// runtime, not a build error. If you rename, add, or remove a field the
-/// webview reads off `photos[i]`, update `AnalyzedPhoto` in
-/// `app/types/features.ts` in the same change, and vice versa.
+/// The whole analysed set, as `analyze_folders` returns it and
+/// `AnalysisEvent::Done` streams it.
 #[derive(Serialize, Clone, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -254,7 +250,7 @@ pub struct AnalysisSummary {
     pub total: usize,
     pub failed: usize,
     pub cached: usize,
-    pub photos: Vec<serde_json::Value>,
+    pub photos: Vec<AnalyzedPhoto>,
 }
 
 /// Streamed to the webview over a `tauri::ipc::Channel` as `analyze_folder`
@@ -286,7 +282,7 @@ pub enum AnalysisEvent {
     Batch {
         /// Only the photos that finished in THIS batch -- callers append
         /// these, never replace with them.
-        photos: Vec<serde_json::Value>,
+        photos: Vec<PartialAnalyzedPhoto>,
         /// Cumulative running totals as of THIS event, NOT per-batch
         /// deltas -- read the latest event's value directly (e.g. for
         /// "analysed X / Y"), never sum these fields across events. Summing
@@ -307,55 +303,61 @@ pub enum AnalysisEvent {
 /// Projects a fully-decoded features record (either a fresh sidecar result's
 /// `features` or a cache hit straight from `Db`) down to the fields
 /// intrinsic to that ONE photo -- everything the UI can render immediately,
-/// before the whole-set derivations in `finalize_photos` exist. Strips
-/// `phash` for the same reason `finalize_photos` does (JS loses precision
-/// above 2^53), and never includes `nearDupCluster`/`eventCluster`/
-/// `aestheticPct`/`sharpnessPct` -- those only exist once every photo has
-/// been analysed.
+/// before the whole-set derivations in `finalize_photos` exist. The type has
+/// no `phash` (JS loses precision above 2^53) and no
+/// `nearDupCluster`/`eventCluster`/`aestheticPct`/`sharpnessPct` -- those
+/// only exist once every photo has been analysed.
 ///
-/// Optional fields (`smileFraction`, `thumbnailPath`) are copied only when
-/// present in the source, matching Swift's `encodeIfPresent`-driven omission
-/// of `nil` optionals from the wire JSON -- see the comment on
-/// `AnalyzedPhoto.smileFraction` in `app/types/features.ts`. Building the
-/// key unconditionally here would turn "absent" into an explicit JSON
-/// `null`, which the frontend happens to also handle correctly today, but
-/// would silently diverge from what `finalize_photos` produces for the same
-/// photo once `Done` arrives.
-pub(crate) fn partial_photo(features: &serde_json::Value) -> serde_json::Value {
-    let mut partial = serde_json::Map::new();
-    partial.insert("status".into(), "ok".into());
-    for key in ["path", "hash", "width", "height", "isUtility", "sceneTags"] {
-        partial.insert(key.into(), features[key].clone());
-    }
-    partial.insert(
-        "faceCount".into(),
-        features["faces"].as_array().map_or(0, Vec::len).into(),
-    );
-    for key in ["smileFraction", "thumbnailPath"] {
-        if let Some(value) = features.get(key) {
-            partial.insert(key.into(), value.clone());
-        }
-    }
-    serde_json::Value::Object(partial)
+/// `None`, logged, for a record missing a field the tile needs. Every record
+/// that reaches here has passed `engine_can_read`, which demands the same
+/// fields, so this does not happen in practice; a caller counts it as failed
+/// rather than streaming a tile with holes in it.
+pub(crate) fn partial_photo(features: &serde_json::Value) -> Option<PartialAnalyzedPhoto> {
+    PartialAnalyzedPhoto::from_features(features)
+        .inspect_err(|err| {
+            let path = features["path"].as_str().unwrap_or("<no path>");
+            log::warn!("cannot stream {path} to the contact sheet: {err}");
+        })
+        .ok()
+}
+
+/// The finished records as the webview receives them. Runs over
+/// `finalize_photos`'s output, so every record carries the whole-set
+/// derivations `AnalyzedPhoto` requires.
+///
+/// A record that does not convert is logged and left out. It cannot happen
+/// for a record `engine_can_read` accepted, because `AnalyzedPhoto` requires
+/// exactly what `book::cull::from_features` requires and nothing more.
+pub(crate) fn wire_photos(ok: &[serde_json::Value]) -> Vec<AnalyzedPhoto> {
+    ok.iter()
+        .filter_map(|record| {
+            AnalyzedPhoto::deserialize(record)
+                .inspect_err(|err| {
+                    let path = record["path"].as_str().unwrap_or("<no path>");
+                    log::warn!("cannot send {path} to the webview: {err}");
+                })
+                .ok()
+        })
+        .collect()
 }
 
 /// Splits one already-resolved batch (guaranteed one record per input path
 /// by `sidecar::analyze_batches_with_progress` -- real records on success,
 /// synthetic `{"status":"failed",...}` on a double-error or count mismatch)
 /// into the partial photos worth streaming to the UI and a count of how many
-/// records in this batch failed. Pure and stateless on purpose: the caller
+/// records in this batch failed. An ok record `partial_photo` refuses counts
+/// as failed, so the running totals still add up to the batch. Pure and stateless on purpose: the caller
 /// owns the running totals, so this function cannot itself accumulate the
 /// wrong thing across batches -- see the accumulation tests below for the
 /// property that actually matters (a failed batch must not shift a later
 /// batch's photos).
-pub(crate) fn batch_progress(records: &[serde_json::Value]) -> (Vec<serde_json::Value>, usize) {
+pub(crate) fn batch_progress(records: &[serde_json::Value]) -> (Vec<PartialAnalyzedPhoto>, usize) {
     let mut photos = Vec::new();
     let mut failed = 0usize;
     for record in records {
-        if record["status"] == "ok" {
-            photos.push(partial_photo(&record["features"]));
-        } else {
-            failed += 1;
+        match (record["status"] == "ok").then(|| partial_photo(&record["features"])).flatten() {
+            Some(photo) => photos.push(photo),
+            None => failed += 1,
         }
     }
     (photos, failed)
@@ -767,7 +769,7 @@ pub(crate) fn gather_chunked(
     db: &Db,
     paths: &[String],
     mut analyze: impl FnMut(&[String]) -> Vec<serde_json::Value>,
-    mut on_progress: impl FnMut(Vec<serde_json::Value>, usize, usize, usize),
+    mut on_progress: impl FnMut(Vec<PartialAnalyzedPhoto>, usize, usize, usize),
 ) -> Result<GatherResult, String> {
     let mut ok = Vec::with_capacity(paths.len());
     let mut cached = 0usize;
@@ -795,7 +797,7 @@ pub(crate) fn gather_chunked(
         cached += hits.len();
         failed += hash_failures;
         if !hits.is_empty() || hash_failures > 0 {
-            let photos = hits.iter().map(partial_photo).collect();
+            let photos = hits.iter().filter_map(partial_photo).collect();
             on_progress(photos, analysed, cached, failed);
         }
         ok.extend(hits);
@@ -1058,7 +1060,7 @@ async fn analyze_folders_gated(
         total: paths.len(),
         failed,
         cached,
-        photos: ok,
+        photos: wire_photos(&ok),
     };
 
     // The one and only place the whole-set derivations (percentiles, cluster
@@ -5279,12 +5281,17 @@ mod tests {
         base
     }
 
+    /// `partial_photo`'s answer as the webview receives it.
+    fn partial_json(features: &serde_json::Value) -> serde_json::Value {
+        serde_json::to_value(partial_photo(features).expect("the record converts")).unwrap()
+    }
+
     #[test]
     fn partial_photo_carries_intrinsic_fields() {
         let features = full_features(
             serde_json::json!({ "thumbnailPath": "/thumbs/a.jpg", "smileFraction": 0.5 }),
         );
-        let partial = partial_photo(&features);
+        let partial = partial_json(&features);
 
         assert_eq!(partial["status"], "ok");
         assert_eq!(partial["path"], "/p/a.jpg");
@@ -5300,14 +5307,14 @@ mod tests {
     #[test]
     fn partial_photo_derives_face_count_from_the_faces_array_length() {
         let features = full_features(serde_json::json!({}));
-        let partial = partial_photo(&features);
+        let partial = partial_json(&features);
         assert_eq!(partial["faceCount"], 2);
     }
 
     #[test]
     fn partial_photo_strips_phash() {
         let features = full_features(serde_json::json!({}));
-        let partial = partial_photo(&features);
+        let partial = partial_json(&features);
         assert!(
             partial.get("phash").is_none(),
             "phash must not reach the webview, even in a partial record"
@@ -5328,7 +5335,7 @@ mod tests {
             "aestheticPct": 90,
             "sharpnessPct": 80,
         }));
-        let partial = partial_photo(&features);
+        let partial = partial_json(&features);
 
         for key in [
             "nearDupCluster",
@@ -5357,11 +5364,94 @@ mod tests {
             "sanity: the fixture omits it"
         );
 
-        let partial = partial_photo(&features);
+        let partial = partial_json(&features);
         assert!(
             partial.get("smileFraction").is_none(),
             "an absent smileFraction must stay absent, not become an explicit null"
         );
+    }
+
+    // --- `wire_photos`: the finished records as the webview receives them.
+
+    /// A record as `finalize_photos` returns it, with every field the
+    /// sidecar writes, including the optional ones.
+    fn finalized_record() -> serde_json::Value {
+        serde_json::json!({
+            "status": "ok",
+            "path": "/p/a.jpg", "hash": "abc123", "width": 4032, "height": 3024,
+            "exif": {
+                "captureDate": 1_767_225_600.5, "captureOffsetSec": 32400,
+                "latitude": 35.68, "longitude": 139.76, "pixelWidth": 4032, "pixelHeight": 3024,
+                "make": "Apple", "model": "iPhone 15", "flashFired": false,
+            },
+            "isUtility": false, "aestheticScore": 0.25, "sharpness": 812.5,
+            "faces": [{
+                "box": [0.1, 0.2, 0.3, 0.4], "yaw": 0.5, "pitch": -0.5, "roll": 0.0,
+                "captureQuality": 0.75, "outerLips": [[0.2, 0.5], [0.25, 0.55]],
+            }],
+            "faceCount": 1, "faceAreaFraction": 0.12, "smileFraction": 0.5,
+            "saliencyBox": [0.0, 0.1, 0.9, 0.8], "horizonTiltDeg": 1.5,
+            "sceneTags": ["beach"], "hasText": false,
+            "palette": [{ "r": 0.5, "g": 0.25, "b": 0.125, "weight": 1.0 }],
+            "warmth": 0.25, "contrast": 0.5, "clippedLow": 0.0, "clippedHigh": 0.5,
+            "featurePrint": "AACAPw==", "thumbnailPath": "/thumbs/a.jpg",
+            "aestheticPct": 90, "sharpnessPct": 80, "nearDupCluster": 3, "eventCluster": 1,
+            "utcOffsetSec": 32400, "kept": true,
+        })
+    }
+
+    /// The type must not change the wire: what the webview received as an
+    /// untyped record it now receives as an `AnalyzedPhoto`, key for key.
+    #[test]
+    fn wire_photos_sends_a_finalized_record_unchanged() {
+        let record = finalized_record();
+        let sent = wire_photos(std::slice::from_ref(&record));
+        assert_eq!(serde_json::to_value(&sent).unwrap(), serde_json::json!([record]));
+    }
+
+    /// An optional key the sidecar omitted stays omitted rather than
+    /// arriving as `null`, and `utcOffsetSec` stays an explicit `null`, as
+    /// `finalize_photos` writes it.
+    #[test]
+    fn wire_photos_keeps_absent_keys_absent() {
+        let mut record = finalized_record();
+        for key in ["smileFraction", "saliencyBox", "horizonTiltDeg", "featurePrint", "thumbnailPath"] {
+            record.as_object_mut().unwrap().remove(key);
+        }
+        record["utcOffsetSec"] = serde_json::Value::Null;
+        let sent = wire_photos(std::slice::from_ref(&record));
+        assert_eq!(serde_json::to_value(&sent).unwrap(), serde_json::json!([record]));
+    }
+
+    /// `AnalyzedPhoto` requires exactly what `book::cull::from_features`
+    /// requires. A key the engine needs and the type did not would let a
+    /// photo the engine refuses reach the screen; a key the type needs and
+    /// the engine did not would drop a photo from the screen while the book
+    /// still used it.
+    #[test]
+    fn analyzed_photo_requires_what_the_engine_requires_and_nothing_else() {
+        let record = finalized_record();
+        assert!(crate::book::cull::from_features(&record).is_some(), "sanity: the record parses");
+        for key in record.as_object().unwrap().keys() {
+            let mut without = record.clone();
+            without.as_object_mut().unwrap().remove(key);
+            let engine = crate::book::cull::from_features(&without).is_some();
+            let wire = AnalyzedPhoto::deserialize(&without).is_ok();
+            // Neither reads these two: `finalize_photos` stamps them for the
+            // webview alone.
+            if key == "status" || key == "faceCount" || key == "kept" || key == "utcOffsetSec" {
+                continue;
+            }
+            assert_eq!(wire, engine, "without `{key}`: the engine accepts it {engine}, the type {wire}");
+        }
+    }
+
+    #[test]
+    fn wire_photos_leaves_out_a_record_that_does_not_convert() {
+        let mut broken = finalized_record();
+        broken.as_object_mut().unwrap().remove("hash");
+        let sent = wire_photos(&[finalized_record(), broken]);
+        assert_eq!(sent.len(), 1);
     }
 
     // --- `batch_progress`: splits one resolved batch into the partial
@@ -5386,8 +5476,19 @@ mod tests {
         let (photos, failed) = batch_progress(&records);
 
         assert_eq!(photos.len(), 2);
-        assert_eq!(photos[0]["path"], "/p/a.jpg");
-        assert_eq!(photos[1]["path"], "/p/c.jpg");
+        assert_eq!(photos[0].path, "/p/a.jpg");
+        assert_eq!(photos[1].path, "/p/c.jpg");
+        assert_eq!(failed, 1);
+    }
+
+    /// A record `partial_photo` cannot convert is counted, not lost: the
+    /// running totals must still add up to the batch.
+    #[test]
+    fn batch_progress_counts_an_unconvertible_ok_record_as_failed() {
+        let mut broken = ok_wire_record("/p/b.jpg");
+        broken["features"].as_object_mut().unwrap().remove("hash");
+        let (photos, failed) = batch_progress(&[ok_wire_record("/p/a.jpg"), broken]);
+        assert_eq!(photos.len(), 1);
         assert_eq!(failed, 1);
     }
 
@@ -5420,7 +5521,7 @@ mod tests {
     #[test]
     fn streamed_partial_photos_accumulate_in_input_order_across_batches() {
         let paths: Vec<String> = (0..7).map(|i| format!("/p/{i}.jpg")).collect();
-        let mut streamed: Vec<serde_json::Value> = Vec::new();
+        let mut streamed: Vec<PartialAnalyzedPhoto> = Vec::new();
 
         crate::sidecar::analyze_batches_with_progress(
             &paths,
@@ -5434,7 +5535,7 @@ mod tests {
 
         let streamed_paths: Vec<&str> = streamed
             .iter()
-            .map(|p| p["path"].as_str().unwrap())
+            .map(|p| p.path.as_str())
             .collect();
         assert_eq!(
             streamed_paths,
@@ -5453,7 +5554,7 @@ mod tests {
     #[test]
     fn a_failed_batch_does_not_shift_or_corrupt_later_streamed_photos() {
         let paths: Vec<String> = (0..7).map(|i| format!("/p/{i}.jpg")).collect();
-        let mut streamed: Vec<serde_json::Value> = Vec::new();
+        let mut streamed: Vec<PartialAnalyzedPhoto> = Vec::new();
         let mut total_failed = 0usize;
 
         crate::sidecar::analyze_batches_with_progress(
@@ -5475,7 +5576,7 @@ mod tests {
 
         let streamed_paths: Vec<&str> = streamed
             .iter()
-            .map(|p| p["path"].as_str().unwrap())
+            .map(|p| p.path.as_str())
             .collect();
         assert_eq!(
             streamed_paths,
