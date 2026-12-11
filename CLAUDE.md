@@ -36,8 +36,9 @@ merely assumed, and the traps that already caused real bugs. Read it before writ
 bun run sidecar     # build the Swift sidecar (do this first)
 bun run dev         # dev app
 bun run test        # vitest
-bun run test:rust   # cargo test
+bun run test:rust   # cargo test, from src-tauri/ so its .cargo/config.toml applies
 bun run test:swift
+bun run gen:types   # regenerate app/types/generated/ from the Rust wire types (ts-rs)
 bun run lint        # oxlint --deny-warnings
 bun run typecheck   # nuxt prepare + vue-tsc -- the only step that type checks TEMPLATE expressions
 bun run check:build # nuxt generate -- the only step that actually compiles .vue files, see above
@@ -48,6 +49,16 @@ bun run check:build # nuxt generate -- the only step that actually compiles .vue
 at all, and `nuxt generate` compiles them without checking a single type, so a component
 handed a `string` where it declared a `number` builds and lints clean. It needs `.nuxt` for
 Nuxt's generated types, which is why the script runs `nuxt prepare` first.
+It also compiles `tests/types/wire-fixtures.ts`, which checks every wire fixture against
+its generated type.
+
+**The Rust/TypeScript boundary is generated.** Every type a command takes, returns or
+streams derives `ts_rs::TS` with `#[ts(export)]`; `app/types/*.ts` re-exports the result
+and never redeclares a Rust type by hand. Run `bun run gen:types` after changing one and
+commit `app/types/generated/` with it; CI fails if it is stale. Call commands through
+`call` in `app/ipc/commands.ts`, never `invoke`, and add a new command to its `Commands`
+map as well as to `generate_handler!`. The rules (`#[ts(optional)]`, `#[ts(as)]`, large
+integers) are in `docs/development.md`.
 
 ## Conventions
 
