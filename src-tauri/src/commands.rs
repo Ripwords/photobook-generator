@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_notification::NotificationExt;
+use ts_rs::TS;
 
 const SUPPORTED: &[&str] = &[
     "jpg", "jpeg", "png", "heic", "heif", "cr2", "cr3", "nef", "arw", "dng", "raf", "orf",
@@ -243,8 +244,9 @@ impl AppState {
 /// runtime, not a build error. If you rename, add, or remove a field the
 /// webview reads off `photos[i]`, update `AnalyzedPhoto` in
 /// `app/types/features.ts` in the same change, and vice versa.
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct AnalysisSummary {
     /// Which analysis produced this set. Handed back with every command
     /// that answers from the cached photos -- see `AnalysedRuns`.
@@ -268,8 +270,9 @@ pub struct AnalysisSummary {
 /// Assigning one anyway from a partial population, then correcting it once
 /// `Done` arrives, would render a rank that visibly changes under the user;
 /// the task brief calls this out by name as the thing not to do.
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase", tag = "kind")]
+#[ts(export)]
 pub enum AnalysisEvent {
     /// Fired once, right after the folder is scanned, before any analysis
     /// starts -- gives the frontend the denominator for a determinate
@@ -1100,8 +1103,9 @@ pub(crate) const PAGE_OPTIONS: [u32; 2] = [20, 40];
 /// tagged enum still serialises flat -- see `event_row_serialises_flat` --
 /// whereas an externally tagged `Reason` would nest under a `reason` key
 /// containing another object, breaking the wire shape below.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct EventRow {
     #[serde(flatten)]
     pub plan: crate::book::events::EventPlan,
@@ -1110,8 +1114,9 @@ pub struct EventRow {
 
 /// How many events of `PageOption.events` landed on each tier, for the
 /// draft screen's summary line.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct TierCounts {
     pub featured: usize,
     pub normal: usize,
@@ -1120,8 +1125,9 @@ pub struct TierCounts {
 }
 
 /// One page length the user can pick, and what picking it costs.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct PageOption {
     pub pages: u32,
     /// How many photos this length places, `Capacity::target_photos`: about
@@ -1148,8 +1154,9 @@ pub struct PageOption {
     pub tier_overflow: Option<TierOverflow>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct BookRecommendation {
     /// Survivors of `book::cull::cull` -- utility images dropped, one photo
     /// per near-duplicate cluster. NOT the raw analysed count.
@@ -1162,8 +1169,9 @@ pub struct BookRecommendation {
     pub options: Vec<PageOption>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct GeneratedBook {
     /// The row `generate_book` wrote. Everything downstream (export, the
     /// project list, reopening) is keyed by this.
@@ -1174,8 +1182,9 @@ pub struct GeneratedBook {
     pub seed: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct ExportFailure {
     /// The output basename (no extension) the item would have been written
     /// under -- the only identifier a `.failed` `ExportRecord` carries.
@@ -1183,8 +1192,9 @@ pub struct ExportFailure {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct ExportResult {
     /// True when pre-flight found a `Block` and NOTHING was written.
     pub blocked: bool,
@@ -1212,8 +1222,9 @@ pub struct ExportResult {
     pub format: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct ExportSummary {
     pub at: i64,
     pub output_dir: String,
@@ -1221,8 +1232,9 @@ pub struct ExportSummary {
     pub file_count: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct ProjectListItem {
     pub id: i64,
     pub name: String,
@@ -1244,8 +1256,9 @@ pub struct ProjectListItem {
     pub cover_thumbnails: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct ProjectDetail {
     pub id: i64,
     pub name: String,
@@ -1278,8 +1291,9 @@ pub struct ProjectDetail {
 /// `Started` fires only once pre-flight has PASSED -- a blocked export writes
 /// nothing and has no progress to report, and showing a progress bar that
 /// never advances would misreport it as a stall.
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase", tag = "kind")]
+#[ts(export)]
 pub enum ExportEvent {
     Started { total: usize },
     /// Cumulative as of THIS event, not a delta -- same convention as
@@ -2364,8 +2378,9 @@ pub async fn open_project(app: AppHandle, id: i64) -> Result<ProjectDetail, Stri
 }
 
 /// What re-checking a saved book's folders found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct FolderCheck {
     /// Files under the book's folders that are not among the photos it was
     /// built from.
@@ -2546,8 +2561,9 @@ pub async fn folder_check(app: AppHandle, project_id: i64) -> Result<FolderCheck
 }
 
 /// Where a photo the user picked by hand ended up in the book's photo list.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct ImportedPhoto {
     /// Its `Placement::photo_index`, ready for `ReplacePhoto`/`SetCoverPhoto`.
     pub photo_index: usize,

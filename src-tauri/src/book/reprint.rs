@@ -53,6 +53,7 @@ use crate::preview::{preview_geometry, PreviewGeometry};
 use crate::print_spec::{PrintSpec, RawPrintSpec, SpecError};
 use crate::templates::{Role, Slot};
 use serde::Serialize;
+use ts_rs::TS;
 
 /// A book moved to a new geometry, and what fails at that size.
 ///
@@ -106,8 +107,9 @@ pub fn reprint(book: &Book, photos: &[Photo], to: &PrintSpec) -> Reprint {
 /// `SpecError`'s `Display` text, in inches and with Rust's field names, to
 /// someone typing millimetres. Structured, the panel renders it in the unit
 /// on screen.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[ts(export)]
 pub enum SpecCheck {
     Refused { error: SpecError },
     /// `geometry` is the guides the preview draws while the panel is open,

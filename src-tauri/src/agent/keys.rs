@@ -5,9 +5,11 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Mutex;
+use ts_rs::TS;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(export)]
 pub enum Provider {
     DeepSeek,
     Jev,
@@ -104,7 +106,8 @@ impl KeyStore for MemoryStore {
 }
 
 /// What `api_key_status` sends to the webview. Bools only, by construction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
 pub struct KeyStatus {
     pub deepseek: bool,
     pub jev: bool,

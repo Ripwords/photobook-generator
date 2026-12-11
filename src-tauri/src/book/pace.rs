@@ -22,6 +22,7 @@ use crate::print_spec::PrintSpec;
 use crate::templates::{EdgeTreatment, Library, PageLayout, SpreadTemplate, Weights};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use ts_rs::TS;
 
 /// The `template_id` of a page that carries no layout at all. A deliberately
 /// blank page is a legitimate pacing device (spec 5.1), and the SKU fixes the
@@ -104,8 +105,9 @@ pub const DEFAULT_BRIEF_CAP: u8 = 2;
 pub const FEATURED_FLOOR_RANGE: std::ops::RangeInclusive<u8> = 2..=12;
 pub const BRIEF_CAP_RANGE: std::ops::RangeInclusive<u8> = 1..=3;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", try_from = "RawBookOptions")]
+#[ts(export)]
 pub struct BookOptions {
     /// Chapters split where the photos move between towns as well as at a
     /// gap in time. See `book::chapter`.

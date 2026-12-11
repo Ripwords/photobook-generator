@@ -11,10 +11,12 @@
 //! 500 ms. Export always reads the originals, so this never touches print.
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// What the user chose. `Auto` resolves through `auto_level`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(export)]
 pub enum GraphicsMode {
     Auto,
     Low,
@@ -23,8 +25,9 @@ pub enum GraphicsMode {
 }
 
 /// What the editor actually draws.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(export)]
 pub enum Level {
     Low,
     Optimised,
@@ -81,8 +84,9 @@ pub fn auto_level(memory_bytes: Option<u64>) -> Option<Level> {
 
 /// Mirrors `app/types/graphics.ts`, pinned by
 /// `tests/fixtures/wire/graphics-status.json`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct GraphicsStatus {
     pub mode: GraphicsMode,
     /// What Auto resolves to here; `None` hides the Auto option.

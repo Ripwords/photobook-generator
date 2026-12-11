@@ -12,6 +12,7 @@ use crate::book::chapter::{split_chapters, PLACE_SPLIT_KM};
 use crate::ranking::percentiles;
 use crate::templates::Library;
 use serde::Serialize;
+use ts_rs::TS;
 
 /// One photo of a saved book's slice, with the raw scores its percentiles
 /// are ranked from.
@@ -41,8 +42,9 @@ impl SourcePhoto {
 }
 
 /// Vision's scene tags, at most `MAX`, in Vision's order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(transparent)]
+#[ts(export)]
 pub struct Tags(Vec<String>);
 
 impl Tags {
@@ -57,8 +59,9 @@ impl Tags {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct AgentPhoto {
     /// The `photoIndex` `BookLayout` uses, so a tool call can name a photo.
     pub id: usize,
@@ -76,16 +79,18 @@ pub struct AgentPhoto {
 }
 
 /// One placement, named the way `edit::PlacementRef` names it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct AgentSlot {
     pub page: u32,
     pub z: u32,
     pub photo: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct AgentOpening {
     /// Numbered as `book::edit` numbers openings.
     pub index: usize,
@@ -97,8 +102,9 @@ pub struct AgentOpening {
     pub slots: Vec<AgentSlot>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct AgentView {
     pub page_count: usize,
     pub placed_photos: usize,

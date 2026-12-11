@@ -12,9 +12,11 @@ use crate::book::edit::{apply, BookEdit, EditError};
 use crate::book::pace::Book;
 use crate::templates::{Library, Weights};
 use serde::Serialize;
+use ts_rs::TS;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
 pub enum AgentError {
     Refused { reason: String },
     Failed,

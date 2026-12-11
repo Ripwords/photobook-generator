@@ -11,9 +11,11 @@ use crate::geometry::{
     clear_of_gutter, gutter_overlap_area, in_safe_margin, Rect, Side,
 };
 use crate::templates::{PageLayout, Role, Slot, SpreadTemplate, Weights};
+use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub enum Rejection {
     FaceClipped,
     FaceInGutter,

@@ -2,3 +2,14 @@
 # keychain's "Always Allow" survives rebuilds. See scripts/dev-sign-run.sh.
 [target.aarch64-apple-darwin]
 runner = "../scripts/dev-sign-run.sh"
+
+# ts-rs: where `bun run gen:types` writes the TypeScript declarations, and the
+# TS type for `u64`/`i64`. serde_json writes those as plain JSON numbers and
+# the webview reads them as `number`; ts-rs defaults to `bigint`. Read when
+# the `export_bindings_*` tests run. Cargo only finds this file when it runs
+# from `src-tauri/`, which is why `gen:types` and `test:rust` both `cd` there:
+# from the repo root those tests would write `bigint` files to
+# `src-tauri/bindings/` instead.
+[env]
+TS_RS_EXPORT_DIR = { value = "../app/types/generated", relative = true }
+TS_RS_LARGE_INT = "number"

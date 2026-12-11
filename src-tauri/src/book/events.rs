@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::book::chapter::{self, LatLon};
 use crate::book::cull::Photo;
@@ -60,8 +61,9 @@ const TOP_TAGS: usize = 10;
 
 /// How much of the book an event gets. Declared lowest first, so the derived
 /// `Ord` reads "higher tier" and a tie in `resolve` can take the max.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(export)]
 pub enum Tier {
     Skipped,
     Brief,
@@ -114,8 +116,9 @@ impl Tier {
 /// the event takes its suggestion; there is no stored "auto", the same rule
 /// as `cull::Overrides`. Wire shape `{"<hash>": "featured"}`, pinned in
 /// `tests/fixtures/wire/event-tiers.json`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(transparent)]
+#[ts(export)]
 pub struct EventTiers(BTreeMap<String, Tier>);
 
 impl EventTiers {
@@ -301,8 +304,9 @@ pub fn stats(photos: &[Photo], kept: &[Photo]) -> Vec<EventStats> {
     out.into_values().collect()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
 pub enum Reason {
     Utility { share: f64 },
     NothingKept,
@@ -471,8 +475,9 @@ pub fn suggest_with(stats: &[EventStats], capacity: &Capacity, t: &Tuning) -> Ve
 
 use crate::book::cull::Overrides;
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct EventPlan {
     pub event: u32,
     /// Effective: the user's choice, else the suggestion, after `budget`'s adjustments.
@@ -515,8 +520,9 @@ pub fn plan(photos: &[Photo], kept: &[Photo], tiers: &EventTiers, capacity: &Cap
         .collect()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct TierOverflow {
     pub needed: usize,
     pub capacity: usize,

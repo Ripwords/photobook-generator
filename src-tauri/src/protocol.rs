@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -75,7 +76,8 @@ pub enum OutputFormat {
 
 /// One photo to write a larger editor preview of. Mirrors Swift's
 /// `PreviewItem`; the hash names the file, so the caller validates it.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[ts(export)]
 pub struct PreviewItem {
     pub path: String,
     pub hash: String,

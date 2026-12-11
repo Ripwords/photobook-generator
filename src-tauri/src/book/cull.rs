@@ -1,6 +1,7 @@
 use crate::book::chapter::LatLon;
 use crate::geometry::Rect;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Face {
@@ -323,8 +324,9 @@ fn parse_features(v: &serde_json::Value, derived: Derived) -> Option<Photo> {
 /// decision. That is the honest reading: they are, in pixels, the same
 /// photograph, and the user picking "this one" cannot have meant one copy of
 /// it and not the other.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(export)]
 pub enum Override {
     /// The engine decides. The default, and the state every photo starts in.
     #[default]
@@ -374,8 +376,9 @@ impl Override {
 /// explicit `"auto"` arriving from the webview is normalised away exactly as
 /// `set` normalises it -- keeping "one state, one representation" true of
 /// values that came off the wire too, not only of ones built in Rust.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(transparent)]
+#[ts(export)]
 pub struct Overrides(std::collections::BTreeMap<String, Override>);
 
 impl<'de> Deserialize<'de> for Overrides {

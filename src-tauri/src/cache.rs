@@ -2,6 +2,7 @@ use crate::db::{Db, ANALYZER_VERSION};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use ts_rs::TS;
 
 /// One analysed photo as the cache budget sees it: its features row and its
 /// thumbnail, sized together, since evicting one without the other leaves
@@ -66,8 +67,9 @@ pub struct CacheReport {
 
 /// Wire type, mirrored by `CacheStatus` in `app/types`. Pinned by
 /// `tests/fixtures/wire/cache-status.json`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct CacheStatus {
     pub used_bytes: u64,
     pub pinned_bytes: u64,

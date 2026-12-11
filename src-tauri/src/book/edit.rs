@@ -44,6 +44,7 @@ use crate::book::story;
 use crate::geometry::{BleedEdge, CoverSide, Rect, Side};
 use crate::templates::{Library, PageLayout, Role, Slot, SpreadTemplate, Weights};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// What the user has said about one opening. Absent from `Book::controls`
 /// means all defaults, which is how every book saved before this existed
@@ -68,8 +69,9 @@ pub struct OpeningControls {
 
 /// One placement, named the way the preview names it: the printed page
 /// number and the placement's z within that page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct PlacementRef {
     pub page: u32,
     pub z: u32,
@@ -83,8 +85,9 @@ impl std::fmt::Display for PlacementRef {
 
 /// An edit the webview asks for. One enum rather than six commands so every
 /// write goes through one door and returns the same thing: the whole book.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
 pub enum BookEdit {
     /// Lay the opening's photos out on a different template.
     Regenerate {
@@ -179,7 +182,8 @@ pub enum BookEdit {
 
 /// What one photo would look like in one slot: the crop it would get, and
 /// the hard constraint that refuses it there, if any.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
 pub struct SlotCandidate {
     pub crop: Rect,
     pub refused: Option<Rejection>,

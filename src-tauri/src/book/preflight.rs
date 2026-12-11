@@ -27,6 +27,7 @@ use crate::geometry::{bleeds_correctly, clear_of_gutter, in_safe_margin, in_trim
 use crate::templates::{Role, Slot};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use ts_rs::TS;
 
 /// Estimated bytes written to disk per placement, used to gate export
 /// against free disk space before any file is written.
@@ -46,15 +47,17 @@ use std::path::Path;
 /// check in this module holds regardless of delivery mechanic.
 pub const EST_BYTES_PER_PLACEMENT: u64 = 3_000_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(export)]
 pub enum Severity {
     Block,
     Warn,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct Finding {
     pub severity: Severity,
     pub page: u32,
