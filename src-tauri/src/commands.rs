@@ -327,7 +327,7 @@ pub(crate) fn partial_photo(features: &serde_json::Value) -> Option<PartialAnaly
 ///
 /// A record that does not convert is logged and left out. It cannot happen
 /// for a record `engine_can_read` accepted, because `AnalyzedPhoto` requires
-/// exactly what `book::cull::from_features` requires and nothing more.
+/// nothing that `book::cull::from_features` does not.
 pub(crate) fn wire_photos(ok: &[serde_json::Value]) -> Vec<AnalyzedPhoto> {
     ok.iter()
         .filter_map(|record| {
@@ -1042,10 +1042,12 @@ async fn analyze_folders_gated(
     }
 
     // Cached BEFORE the summary is handed over, so the first override toggle
-    // cannot race the analysis that produced the photos it names. A parse
-    // failure here is not fatal: it costs the cheap override path, not the
-    // analysis, and `photos_from_records` reports the same failure loudly at
-    // the point a book is actually generated.
+    // cannot race the analysis that produced the photos it names. Every
+    // command that judges or builds from this set reads it here, generating
+    // included. A parse failure cannot happen in practice -- `engine_can_read`
+    // already refused any record the engine cannot read -- and is logged
+    // rather than failing an analysis that succeeded; those commands then
+    // answer "analyse the folders again".
     match photos_from_records(&ok) {
         Ok(parsed) => match app.state::<AppState>().analysed.lock() {
             Ok(mut runs) => runs.insert(run_id, parsed),
@@ -1431,16 +1433,56 @@ pub fn load_project_photos(db: &Db, project_id: i64) -> Result<Vec<Photo>, Strin
 /// so every row goes stale at once); both produce the same instruction,
 /// because from the user's side they are the same problem.
 pub(crate) fn resolve_photos(db: &Db, hashes: &[String]) -> Result<Vec<Photo>, String> {
-    cached_records(db, hashes)?
-        .iter()
-        .map(|value| {
-            crate::book::cull::from_cached_features(value).ok_or_else(|| {
-                format!(
-                    "A cached photo record is missing fields the layout engine needs -- {RESOLVE_REMEDY}."
-                )
+    Ok(ResolvedPhotos::load(db, hashes)?.photos)
+}
+
+/// A saved book's cached records and the engine photos parsed from them, in
+/// `photo_hashes` order, read once for a whole command.
+///
+/// **Read once.** Reading and parsing the records is most of what a layout
+/// costs: 26 ms for a 2,784-photo book, against 5 ms to turn them into
+/// photos. `layout_of` used to read them twice (once for the chapters, once
+/// for the thumbnails) and `edit_book` a third time for the edit: 61 ms per
+/// layout and 93 ms per edit on that book, against 30 and 31 ms read once.
+pub(crate) struct ResolvedPhotos {
+    records: Vec<serde_json::Value>,
+    photos: Vec<Photo>,
+}
+
+impl ResolvedPhotos {
+    /// All or nothing, with `resolve_photos`'s errors -- see there.
+    pub(crate) fn load(db: &Db, hashes: &[String]) -> Result<Self, String> {
+        let records = cached_records(db, hashes)?;
+        let photos = records
+            .iter()
+            .map(|value| {
+                crate::book::cull::from_cached_features(value).ok_or_else(|| {
+                    format!(
+                        "A cached photo record is missing fields the layout engine needs -- {RESOLVE_REMEDY}."
+                    )
+                })
             })
-        })
-        .collect()
+            .collect::<Result<_, _>>()?;
+        Ok(Self { records, photos })
+    }
+
+    /// `book_photos` for `book`: restamped to place chapters when it has
+    /// Places on.
+    pub(crate) fn for_book(&self, book: &Book) -> std::borrow::Cow<'_, [Photo]> {
+        with_chapters(&self.photos, book.options.places)
+    }
+
+    /// `resolve_preview_photos`'s list -- see there.
+    pub(crate) fn preview(&self) -> Vec<crate::preview::PreviewPhoto> {
+        self.photos
+            .iter()
+            .zip(&self.records)
+            .map(|(photo, value)| {
+                let thumbnail = value["thumbnailPath"].as_str().map(std::string::ToString::to_string);
+                crate::preview::preview_photo(photo, thumbnail)
+            })
+            .collect()
+    }
 }
 
 const RESOLVE_REMEDY: &str = "re-analyse the source folder, then generate the book again";
@@ -1488,20 +1530,7 @@ pub(crate) fn resolve_preview_photos(
     db: &Db,
     hashes: &[String],
 ) -> Result<Vec<crate::preview::PreviewPhoto>, String> {
-    let records = cached_records(db, hashes)?;
-    records
-        .iter()
-        .map(|value| {
-            let photo = crate::book::cull::from_cached_features(value).ok_or_else(|| {
-                format!(
-                    "A cached photo record is missing fields the layout engine needs -- {RESOLVE_REMEDY}."
-                )
-            })?;
-            let thumbnail =
-                value["thumbnailPath"].as_str().map(std::string::ToString::to_string);
-            Ok(crate::preview::preview_photo(&photo, thumbnail))
-        })
-        .collect()
+    Ok(ResolvedPhotos::load(db, hashes)?.preview())
 }
 
 /// How many photos a library card's cover mosaic shows.
@@ -1561,9 +1590,13 @@ pub(crate) fn book_chapters(book: &Book, photos: &[Photo]) -> Vec<Chapter> {
 
 /// The preview payload for a saved book, chapters included.
 pub(crate) fn layout_of(db: &Db, project: &Project, lib: &Library) -> Result<BookLayout, String> {
-    let chapters = book_chapters(&project.book, &book_photos(db, project)?);
-    let photos = resolve_preview_photos(db, &project.photo_hashes)?;
-    Ok(crate::preview::book_layout(project.id, &project.book, photos, lib, &chapters))
+    Ok(layout_from(&ResolvedPhotos::load(db, &project.photo_hashes)?, project, lib))
+}
+
+/// `layout_of` over photos the caller already resolved for `project`.
+fn layout_from(resolved: &ResolvedPhotos, project: &Project, lib: &Library) -> BookLayout {
+    let chapters = book_chapters(&project.book, &resolved.for_book(&project.book));
+    crate::preview::book_layout(project.id, &project.book, resolved.preview(), lib, &chapters)
 }
 
 /// The recommended book length and what each length would cost.
@@ -2048,9 +2081,8 @@ pub async fn apply_photo_overrides(
 /// Reads the photo set cached by `analyze_folders` rather than taking it from
 /// the webview: this is re-run on every override toggle, and re-uploading
 /// several megabytes of feature records to answer "how many keepers now?" is
-/// what made the toggle unusable on a real folder. `generate_book` still
-/// takes the array, because it runs once and is the call that must not depend
-/// on a cache being warm.
+/// what made the toggle unusable on a real folder. `generate_book` reads the
+/// same cache, so the book is built from the set this answered about.
 #[tauri::command]
 pub async fn recommend_book(
     app: AppHandle,
@@ -2122,10 +2154,17 @@ pub fn default_print_spec() -> PrintSpec {
 }
 
 /// Assembles a book and saves it as a project, returning its id.
+///
+/// Builds from run `run_id`'s photos as `analyze_folders` cached them, the
+/// set `recommend_book` answered about. They used to be uploaded back from
+/// the webview instead: ~16 MB of JSON for a 2,784-photo folder, measured at
+/// ~40 ms of serialising and parsing on each side, for photos Rust already
+/// held. A run that was forgotten fails with `AnalysedRuns::get`'s "analyse
+/// the folders again", as every other command reading the cache does.
 #[tauri::command]
 pub async fn generate_book(
     app: AppHandle,
-    photos: Vec<serde_json::Value>,
+    run_id: u64,
     pages: Option<u32>,
     name: String,
     source_folders: Vec<String>,
@@ -2150,7 +2189,7 @@ pub async fn generate_book(
     tauri::async_runtime::spawn_blocking(move || {
         let lib = load_library(&app)?;
         let weights = load_weights(&app);
-        let parsed = photos_from_records(&photos)?;
+        let parsed = cached_photos(&app, run_id)?;
         let overrides = overrides.unwrap_or_default();
         let pages =
             pages.unwrap_or_else(|| recommend_pages(crate::book::cull::cull(&parsed, &overrides).len(), &lib));
@@ -2884,35 +2923,48 @@ pub async fn edit_book(
 ) -> Result<BookLayout, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let db = Db::open(&database_path(&app)?).map_err(|e| e.to_string())?;
-        let mut project = db
-            .load_project(project_id)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| format!("project {project_id} no longer exists"))?;
-        let lib = book_library(&app, &db, &project.book.spec)?;
-        let spec_before = project.book.spec;
         let weights = load_weights(&app);
-        let parsed = book_photos(&db, &project)?;
-        // Asked before the edit lands: the label for a slot edit depends on
-        // the size the slot HAD, which applying it overwrites.
-        let label = edit_label(&edit, &project.book);
-        crate::book::edit::apply(&mut project.book, &edit, &lib, &parsed, &weights)
-            .map_err(|e| e.to_string())?;
-        let changed = db
-            .commit_book(project_id, &project.book, label)
-            .map_err(|e| e.to_string())?;
-        if changed == 0 {
-            return Err(format!("project {project_id} no longer exists"));
-        }
-        // A new print size admits and refuses user layouts afresh.
-        let lib = if project.book.spec == spec_before {
-            lib
-        } else {
-            book_library(&app, &db, &project.book.spec)?
-        };
-        layout_of(&db, &project, &lib)
+        edit_saved_book(&db, project_id, edit, &weights, |spec| book_library(&app, &db, spec))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// `edit_book`'s body, without the `AppHandle`: `library` is the library a
+/// book at that print size sees.
+///
+/// The photos are resolved once and serve both the edit and the layout it
+/// answers with. An edit never changes which photos the book is defined over
+/// (`photo_hashes`), so the second read `layout_of` would make returns the
+/// same records.
+pub(crate) fn edit_saved_book(
+    db: &Db,
+    project_id: i64,
+    edit: crate::book::edit::BookEdit,
+    weights: &Weights,
+    library: impl Fn(&PrintSpec) -> Result<Library, String>,
+) -> Result<BookLayout, String> {
+    let mut project = db
+        .load_project(project_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("project {project_id} no longer exists"))?;
+    let lib = library(&project.book.spec)?;
+    let spec_before = project.book.spec;
+    let resolved = ResolvedPhotos::load(db, &project.photo_hashes)?;
+    // Asked before the edit lands: the label for a slot edit depends on
+    // the size the slot HAD, which applying it overwrites.
+    let label = edit_label(&edit, &project.book);
+    let photos = resolved.for_book(&project.book);
+    crate::book::edit::apply(&mut project.book, &edit, &lib, &photos, weights).map_err(|e| e.to_string())?;
+    let changed = db
+        .commit_book(project_id, &project.book, label)
+        .map_err(|e| e.to_string())?;
+    if changed == 0 {
+        return Err(format!("project {project_id} no longer exists"));
+    }
+    // A new print size admits and refuses user layouts afresh.
+    let lib = if project.book.spec == spec_before { lib } else { library(&project.book.spec)? };
+    Ok(layout_from(&resolved, &project, &lib))
 }
 
 /// Steps the saved book one state back or forward along its own timeline --
@@ -5395,13 +5447,40 @@ mod tests {
         })
     }
 
-    /// The type must not change the wire: what the webview received as an
-    /// untyped record it now receives as an `AnalyzedPhoto`, key for key.
+    /// The webview gets the fields it reads and nothing else. The engine's
+    /// inputs -- above all `featurePrint`, ~4.1 KB of base64 of a 5.8 KB
+    /// record -- stay in Rust, where `AnalysedRuns` already holds them for
+    /// every command that builds or judges a book.
     #[test]
-    fn wire_photos_sends_a_finalized_record_unchanged() {
+    fn wire_photos_sends_only_the_fields_the_webview_reads() {
+        let sent = serde_json::to_value(wire_photos(&[finalized_record()])).unwrap();
+        let keys: BTreeSet<&str> = sent[0].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(
+            keys,
+            BTreeSet::from([
+                "status", "path", "hash", "width", "height", "exif", "isUtility", "faceCount",
+                "smileFraction", "sceneTags", "thumbnailPath", "aestheticPct", "sharpnessPct",
+                "nearDupCluster", "eventCluster", "utcOffsetSec", "kept",
+            ])
+        );
+    }
+
+    /// `record` reduced to the keys `wire_photos` sends.
+    fn webview_fields(record: &serde_json::Value) -> serde_json::Value {
+        let sent = serde_json::to_value(wire_photos(&[finalized_record()])).unwrap();
+        let keep = sent[0].as_object().unwrap();
+        serde_json::Value::Object(
+            record.as_object().unwrap().iter().filter(|(k, _)| keep.contains_key(*k)).map(|(k, v)| (k.clone(), v.clone())).collect(),
+        )
+    }
+
+    /// The fields that are sent arrive as the sidecar and `finalize_photos`
+    /// wrote them, value for value.
+    #[test]
+    fn wire_photos_sends_its_fields_unchanged() {
         let record = finalized_record();
         let sent = wire_photos(std::slice::from_ref(&record));
-        assert_eq!(serde_json::to_value(&sent).unwrap(), serde_json::json!([record]));
+        assert_eq!(serde_json::to_value(&sent).unwrap(), serde_json::json!([webview_fields(&record)]));
     }
 
     /// An optional key the sidecar omitted stays omitted rather than
@@ -5410,35 +5489,39 @@ mod tests {
     #[test]
     fn wire_photos_keeps_absent_keys_absent() {
         let mut record = finalized_record();
-        for key in ["smileFraction", "saliencyBox", "horizonTiltDeg", "featurePrint", "thumbnailPath"] {
+        for key in ["smileFraction", "thumbnailPath", "exif"] {
             record.as_object_mut().unwrap().remove(key);
         }
         record["utcOffsetSec"] = serde_json::Value::Null;
         let sent = wire_photos(std::slice::from_ref(&record));
-        assert_eq!(serde_json::to_value(&sent).unwrap(), serde_json::json!([record]));
+        assert_eq!(serde_json::to_value(&sent).unwrap(), serde_json::json!([webview_fields(&record)]));
     }
 
-    /// `AnalyzedPhoto` requires exactly what `book::cull::from_features`
-    /// requires. A key the engine needs and the type did not would let a
-    /// photo the engine refuses reach the screen; a key the type needs and
-    /// the engine did not would drop a photo from the screen while the book
-    /// still used it.
+    /// `AnalyzedPhoto` requires nothing `book::cull::from_features` does not.
+    /// A key the type needed and the engine did not would drop a photo from
+    /// the screen while the book still used it. (The other direction is
+    /// `engine_can_read`'s job: a record the engine refuses never reaches
+    /// `finalize_photos`.)
     #[test]
-    fn analyzed_photo_requires_what_the_engine_requires_and_nothing_else() {
+    fn analyzed_photo_requires_nothing_the_engine_does_not() {
         let record = finalized_record();
         assert!(crate::book::cull::from_features(&record).is_some(), "sanity: the record parses");
+        let mut required_by_type = 0;
         for key in record.as_object().unwrap().keys() {
+            // `finalize_photos` stamps these for the webview alone.
+            if key == "status" || key == "faceCount" || key == "kept" || key == "utcOffsetSec" {
+                continue;
+            }
             let mut without = record.clone();
             without.as_object_mut().unwrap().remove(key);
             let engine = crate::book::cull::from_features(&without).is_some();
             let wire = AnalyzedPhoto::deserialize(&without).is_ok();
-            // Neither reads these two: `finalize_photos` stamps them for the
-            // webview alone.
-            if key == "status" || key == "faceCount" || key == "kept" || key == "utcOffsetSec" {
-                continue;
+            if !wire {
+                required_by_type += 1;
+                assert!(!engine, "without `{key}` the engine still builds with the photo, but the screen drops it");
             }
-            assert_eq!(wire, engine, "without `{key}`: the engine accepts it {engine}, the type {wire}");
         }
+        assert!(required_by_type > 0, "sanity: the type requires something");
     }
 
     #[test]
@@ -5751,8 +5834,8 @@ mod tests {
         Library::load(&dir).expect("the frozen fixture library must decompose")
     }
 
-    /// One record in the shape `finalize_photos` hands the webview -- which is
-    /// exactly the shape the webview hands back to `generate_book`.
+    /// One record in the shape `finalize_photos` returns -- which is exactly
+    /// what `analyze_folders` parses into the run `generate_book` reads.
     fn photo_record(i: usize, is_utility: bool, dup: u32, event: u32) -> serde_json::Value {
         serde_json::json!({
             "status": "ok",
@@ -7247,6 +7330,55 @@ mod tests {
         let events: BTreeSet<u32> = reopened.iter().map(|p| p.event_cluster).collect();
         assert_eq!(events.len(), 2, "the two place chapters, not the one time event");
         assert_eq!(book_chapters(&project.book, &reopened).len(), 2);
+    }
+
+    /// What `edit_book` answers with is the layout of the book it saved,
+    /// place chapters included: the screen replaces itself with this, so a
+    /// layout built from anything but the saved book (the pre-edit book, or
+    /// photos never restamped to places) would leave the two disagreeing.
+    #[test]
+    fn an_edit_answers_with_the_saved_books_layout() {
+        let db = Db::open_in_memory().unwrap();
+        let records = two_place_records();
+        cache_records(&db, &records);
+        let photos = photos_from_records(&records).unwrap();
+        let meta = NewProject {
+            options: BookOptions { places: true, ..BookOptions::default() },
+            ..new_project("Iceland", 20, 3)
+        };
+        let id = generate_and_save(&db, &meta, &photos, &shipped_library(), &Weights::default(), &Overrides::new(), &EventTiers::new())
+            .unwrap()
+            .project_id;
+        let library = |spec: &PrintSpec| Ok(shipped_library().with_custom(&[], spec));
+        let layout_now = || {
+            let project = db.load_project(id).unwrap().unwrap();
+            layout_of(&db, &project, &library(&project.book.spec).unwrap()).unwrap()
+        };
+        let before = layout_now();
+        let opening = (1..20).find(|&o| {
+            edit_saved_book(&db, id, crate::book::edit::BookEdit::Regenerate { opening: o }, &Weights::default(), library).is_ok()
+        });
+        assert!(opening.is_some(), "sanity: some opening has an alternative layout");
+
+        let answered = edit_saved_book(&db, id, crate::book::edit::BookEdit::Shuffle, &Weights::default(), library).unwrap();
+
+        let saved = layout_now();
+        // Crops are left out of the comparison: `book_json` goes through
+        // serde_json's float parser, which can land one ULP off, so a crop
+        // read back from the database is not always bit-identical to the one
+        // that was written. Every other field must match exactly.
+        fn without_crops(layout: &BookLayout) -> serde_json::Value {
+            let mut value = serde_json::to_value(layout).unwrap();
+            for page in value["pages"].as_array_mut().unwrap() {
+                for placement in page["placements"].as_array_mut().unwrap() {
+                    placement.as_object_mut().unwrap().remove("crop");
+                }
+            }
+            value
+        }
+        assert_eq!(without_crops(&answered), without_crops(&saved));
+        assert_ne!(without_crops(&answered), without_crops(&before), "sanity: the edits changed the book");
+        assert_eq!(answered.chapters.len(), 2, "the two place chapters, not the one time event");
     }
 
     /// A library cover is decoration, so a photo it cannot show is skipped

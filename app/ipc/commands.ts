@@ -31,7 +31,6 @@ import type {
   AgentView,
   AnalysisEvent,
   AnalysisSummary,
-  AnalyzedPhoto,
   BookEdit,
   BookLayout,
   BookOptions,
@@ -90,8 +89,8 @@ export interface Commands {
   // --- books
   generate_book: {
     args: {
-      /** Forwarded exactly as `analyze_folders` returned them; see `AnalyzedPhoto`. */
-      photos: AnalyzedPhoto[];
+      /** The analysis to build from; Rust holds its photos. See `AnalysisSummary.runId`. */
+      runId: number;
       pages?: number | null;
       name: string;
       sourceFolders: string[];
