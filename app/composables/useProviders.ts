@@ -1,4 +1,5 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 // Imported explicitly rather than left to Nuxt's auto-imports, so
 // `tests/providers-invoke.test.ts` can run this under plain vitest.
 import { computed, ref } from "vue";
@@ -40,24 +41,24 @@ export function useProviders(projectId: number) {
     }
   }
 
-  const refreshStatus = () => runStatus(() => invoke<ProviderStatus>("provider_status", { provider }));
+  const refreshStatus = () => runStatus(() => call("provider_status", { provider }));
 
   async function signIn() {
     signingIn.value = true;
-    await runStatus(() => invoke<ProviderStatus>("provider_sign_in", { provider }));
+    await runStatus(() => call("provider_sign_in", { provider }));
     signingIn.value = false;
   }
 
   const signOut = () =>
     runStatus(async () => {
-      await invoke<void>("provider_sign_out", { provider });
+      await call("provider_sign_out", { provider });
       return { signedIn: false, email: null };
     });
 
   async function loadPlan() {
     planError.value = null;
     try {
-      plan.value = await invoke<SendPlan>("provider_send_plan", { projectId, provider });
+      plan.value = await call("provider_send_plan", { projectId, provider });
     } catch (e) {
       plan.value = null;
       planError.value = message(e);
@@ -75,7 +76,7 @@ export function useProviders(projectId: number) {
       lastEvent.value = event;
     };
     try {
-      await invoke<void>("send_to_provider", { projectId, provider, onEvent });
+      await call("send_to_provider", { projectId, provider, onEvent });
     } catch (e) {
       // Rust's own `failed` event knows whether a project was created; keep it.
       if (view.value.kind !== "failed") {
@@ -86,7 +87,7 @@ export function useProviders(projectId: number) {
     }
   }
 
-  const openProjects = () => invoke<void>("open_provider_projects", { provider });
+  const openProjects = () => call("open_provider_projects", { provider });
 
   /** Forgets the last send's outcome, so the dialog opens fresh. */
   function reset() {

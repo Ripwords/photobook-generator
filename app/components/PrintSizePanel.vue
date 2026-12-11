@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { invoke } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 import type { PreviewGeometry } from "~/types/preview";
 import {
   applyState,
@@ -123,7 +123,7 @@ const fullPage = computed(() => {
 const pixajoy = ref<PrintSpec | null>(null);
 onMounted(async () => {
   try {
-    pixajoy.value = await invoke<PrintSpec>("default_print_spec");
+    pixajoy.value = await call("default_print_spec");
   } catch {
     // Only the reset button needs it.
   }

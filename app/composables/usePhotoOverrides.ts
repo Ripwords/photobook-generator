@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 // Imported explicitly rather than left to Nuxt's auto-imports so this file
 // can be exercised by `tests/overrides.test.ts` under plain vitest, which has
 // no Nuxt runtime. The round trip below is the single mechanism keeping the
@@ -99,7 +99,7 @@ export function usePhotoOverrides(
     error.value = null;
     try {
       const kept = new Set(
-        await invoke<string[]>("apply_photo_overrides", {
+        await call("apply_photo_overrides", {
           runId: runId.value,
           overrides: overrides.value,
         }),

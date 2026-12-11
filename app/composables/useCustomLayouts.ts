@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 import { ref } from "vue";
 import {
   customLayoutErrorText,
@@ -6,7 +6,6 @@ import {
   type CustomLayout,
   type CustomLayoutError,
   type LayoutShape,
-  type Problem,
 } from "~/types/customLayouts";
 import { plainShape } from "~/types/layoutEditor";
 import type { PrintSpec } from "~/types/printSpec";
@@ -40,9 +39,9 @@ const defaultSpec = ref<PrintSpec | null>(null);
 export function useCustomLayouts() {
   async function refresh() {
     const [mine, shipped, spec] = await Promise.all([
-      invoke<CustomLayout[]>("list_custom_layouts"),
-      invoke<BuiltinLayout[]>("list_builtin_layouts"),
-      defaultSpec.value ? Promise.resolve(defaultSpec.value) : invoke<PrintSpec>("default_print_spec"),
+      call("list_custom_layouts"),
+      call("list_builtin_layouts"),
+      defaultSpec.value ? Promise.resolve(defaultSpec.value) : call("default_print_spec"),
     ]);
     layouts.value = mine;
     builtins.value = shipped;
@@ -52,7 +51,7 @@ export function useCustomLayouts() {
   /** Runs a store command and reloads the list after one that changed it. */
   async function change<T>(work: () => Promise<T>): Promise<LayoutResult<T>> {
     const result = await attempt(work);
-    if (result.ok) layouts.value = await invoke<CustomLayout[]>("list_custom_layouts");
+    if (result.ok) layouts.value = await call("list_custom_layouts");
     return result;
   }
 
@@ -62,16 +61,16 @@ export function useCustomLayouts() {
     defaultSpec,
     refresh,
     create: (name: string, shape: LayoutShape) =>
-      change(() => invoke<CustomLayout>("create_custom_layout", { name, shape: plainShape(shape) })),
+      change(() => call("create_custom_layout", { name, shape: plainShape(shape) })),
     update: (id: string, shape: LayoutShape) =>
-      change(() => invoke<CustomLayout>("update_custom_layout", { id, shape: plainShape(shape) })),
-    rename: (id: string, name: string) => change(() => invoke<CustomLayout>("rename_custom_layout", { id, name })),
-    duplicate: (id: string) => change(() => invoke<CustomLayout>("duplicate_custom_layout", { id })),
-    remove: (id: string) => change(() => invoke<void>("delete_custom_layout", { id })),
+      change(() => call("update_custom_layout", { id, shape: plainShape(shape) })),
+    rename: (id: string, name: string) => change(() => call("rename_custom_layout", { id, name })),
+    duplicate: (id: string) => change(() => call("duplicate_custom_layout", { id })),
+    remove: (id: string) => change(() => call("delete_custom_layout", { id })),
     setAuto: (id: string, auto: boolean) =>
-      change(() => invoke<CustomLayout>("set_custom_layout_auto", { id, auto })),
+      change(() => call("set_custom_layout_auto", { id, auto })),
     /** Every problem with a shape, at `spec` when given. Never rejects. */
     check: (shape: LayoutShape, spec: PrintSpec | null) =>
-      invoke<Problem[]>("check_custom_layout", spec ? { shape: plainShape(shape), spec: { ...spec } } : { shape: plainShape(shape) }),
+      call("check_custom_layout", spec ? { shape: plainShape(shape), spec: { ...spec } } : { shape: plainShape(shape) }),
   };
 }

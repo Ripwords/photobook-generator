@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { invoke } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 import {
   BRIEF_CAP_RANGE,
   canGenerateAt,
@@ -90,7 +90,7 @@ const spec = defineModel<PrintSpec | null>("spec", { default: null });
 const defaultSpec = ref<PrintSpec | null>(null);
 onMounted(async () => {
   try {
-    defaultSpec.value = await invoke<PrintSpec>("default_print_spec");
+    defaultSpec.value = await call("default_print_spec");
   } catch (e) {
     console.warn("could not read the default print size", e);
   }

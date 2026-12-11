@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 import { ref } from "vue";
 import type { ProjectListItem } from "~/types/book";
 
@@ -23,11 +23,11 @@ export function useProjects() {
   const error = ref<string | null>(null);
 
   async function refresh() {
-    projects.value = await invoke<ProjectListItem[]>("list_projects");
+    projects.value = await call("list_projects");
   }
 
   /** Runs `work`, reporting a failure through `error`. True if it succeeded. */
-  async function guard(work: () => Promise<void>): Promise<boolean> {
+  async function guard(work: () => Promise<unknown>): Promise<boolean> {
     busy.value = true;
     error.value = null;
     try {
@@ -65,7 +65,7 @@ export function useProjects() {
    */
   async function deleteProject(id: number): Promise<boolean> {
     return guard(async () => {
-      await invoke<void>("delete_project", { id });
+      await call("delete_project", { id });
       await refresh();
     });
   }
@@ -73,7 +73,7 @@ export function useProjects() {
   /** Takes a deleted project back out of the trash and refreshes the list. */
   async function restoreProject(id: number) {
     await guard(async () => {
-      await invoke<void>("restore_project", { id });
+      await call("restore_project", { id });
       await refresh();
     });
   }
@@ -81,7 +81,7 @@ export function useProjects() {
   /** Renames a saved project and refreshes the list. */
   async function renameProject(id: number, name: string) {
     await guard(async () => {
-      await invoke<void>("rename_project", { id, name });
+      await call("rename_project", { id, name });
       await refresh();
     });
   }
@@ -89,14 +89,14 @@ export function useProjects() {
   /** Stars or unstars a saved project and refreshes the list. True if it took. */
   async function setFavourite(id: number, favourite: boolean): Promise<boolean> {
     return guard(async () => {
-      await invoke<void>("set_favourite", { id, favourite });
+      await call("set_favourite", { id, favourite });
       await refresh();
     });
   }
 
   /** Selects `path` in Finder. Changes nothing, so a failure only sets `error`. */
   async function reveal(path: string) {
-    await guard(() => invoke<void>("reveal_in_finder", { path }));
+    await guard(() => call("reveal_in_finder", { path }));
   }
 
   return {

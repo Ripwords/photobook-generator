@@ -7,7 +7,8 @@
  * The wire types are generated from `agent::request` and pinned against
  * `tests/fixtures/wire/model-events.json` from both languages.
  */
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 
 /** What `@ai-sdk/provider-utils` calls `FetchFunction`. */
 type FetchFunction = typeof globalThis.fetch;
@@ -91,7 +92,7 @@ export function modelFetch(provider: ModelProvider): FetchFunction {
        */
       const cancel = (error: unknown) => {
         stop(error);
-        void invoke("cancel_model_request", { id });
+        void call("cancel_model_request", { id });
       };
       const abort = () => cancel(abortError());
       signal?.addEventListener("abort", abort);
@@ -106,7 +107,7 @@ export function modelFetch(provider: ModelProvider): FetchFunction {
           cancel: () => {
             if (phase.at === "done") return;
             finish();
-            void invoke("cancel_model_request", { id });
+            void call("cancel_model_request", { id });
           },
         });
         const response = new Response(NULL_BODY_STATUS.has(status) ? null : stream, {
@@ -151,7 +152,7 @@ export function modelFetch(provider: ModelProvider): FetchFunction {
         }
       };
 
-      invoke("model_request", { id, provider, path, body, onEvent }).catch((error: unknown) => {
+      call("model_request", { id, provider, path, body, onEvent }).catch((error: unknown) => {
         if (phase.at !== "done") stop(rejection(error));
       });
     });

@@ -1,4 +1,5 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 import { open } from "@tauri-apps/plugin-dialog";
 // `ref`/`computed`/`Ref`, and the two composables below, are imported
 // explicitly rather than left to Nuxt's auto-imports -- the same reason
@@ -132,11 +133,11 @@ export function useBook(
    * reopened project carries its full layout and nothing could show it.
    */
   async function loadLayout(projectId: number) {
-    layout.value = await invoke<BookLayout>("book_layout", { projectId });
+    layout.value = await call("book_layout", { projectId });
   }
 
   async function loadHistory(projectId: number) {
-    history.value = await invoke<HistoryStatus>("book_history", { projectId });
+    history.value = await call("book_history", { projectId });
   }
 
   async function refreshRecommendation(options: BookOptions) {
@@ -145,7 +146,7 @@ export function useBook(
       // on every override toggle, and re-uploading several megabytes of
       // feature records to answer "how many keepers now?" is what made the
       // toggle unusable on a real folder.
-      recommendation.value = await invoke<BookRecommendation>("recommend_book", {
+      recommendation.value = await call("recommend_book", {
         runId: runId.value,
         overrides: overrides.value,
         tiers: tiers.value,
@@ -160,7 +161,7 @@ export function useBook(
     await guard(async () => {
       // Generation SAVES: the returned id is a row that already exists, so
       // quitting here cannot lose the book.
-      const result = await invoke<GeneratedBook>("generate_book", {
+      const result = await call("generate_book", {
         photos: photos.value,
         pages,
         name,
@@ -191,7 +192,7 @@ export function useBook(
   async function openProject(id: number) {
     folderCheck.value = null;
     await guard(async () => {
-      const project = await invoke<ProjectDetail>("open_project", { id });
+      const project = await call("open_project", { id });
       applyBookState(withOpenedProject(project));
       await loadLayout(project.id);
       // A book's timeline outlives the app, because every edit here is
@@ -209,7 +210,7 @@ export function useBook(
    */
   async function checkFolders(id: number) {
     try {
-      folderCheck.value = await invoke<FolderCheck>("folder_check", { projectId: id });
+      folderCheck.value = await call("folder_check", { projectId: id });
     } catch (err) {
       console.warn("folder_check failed", err);
       folderCheck.value = null;
@@ -233,7 +234,7 @@ export function useBook(
    */
   async function deleteProject(id: number) {
     await guard(async () => {
-      await invoke<void>("delete_project", { id });
+      await call("delete_project", { id });
       applyBookState(withProjectDeleted(currentBookState(), id));
       await loadProjects();
     });
@@ -248,7 +249,7 @@ export function useBook(
    */
   async function renameProject(id: number, name: string) {
     await guard(async () => {
-      await invoke<void>("rename_project", { id, name });
+      await call("rename_project", { id, name });
       applyBookState(withProjectRenamed(currentBookState(), id, name));
       await loadProjects();
     });
@@ -261,7 +262,8 @@ export function useBook(
 
   async function exportBook() {
     const projectId = exportProjectId.value;
-    if (projectId === null || !outputDir.value) return;
+    const dir = outputDir.value;
+    if (projectId === null || !dir) return;
 
     progress.value = initialExportProgress;
     const onEvent = new Channel<ExportEvent>();
@@ -277,9 +279,9 @@ export function useBook(
       // project. That is what lets a saved book be exported after a restart,
       // and it removes the hazard of handing back a same-length-but-
       // different array after a re-analysis.
-      exportResult.value = await invoke<ExportResult>("export_book", {
+      exportResult.value = await call("export_book", {
         projectId,
-        outputDir: outputDir.value,
+        outputDir: dir,
         onEvent,
       });
       // A blocked export wrote nothing and is not part of the project's
@@ -305,7 +307,7 @@ export function useBook(
     const projectId = exportProjectId.value;
     if (projectId === null) return;
     await guard(async () => {
-      layout.value = await invoke<BookLayout>("edit_book", { projectId, edit });
+      layout.value = await call("edit_book", { projectId, edit });
       await loadHistory(projectId);
       // An edit bumps the project's `updated_at`, which orders the saved list.
       await loadProjects();
@@ -324,7 +326,7 @@ export function useBook(
     const projectId = exportProjectId.value;
     if (projectId === null) return;
     await guard(async () => {
-      layout.value = await invoke<BookLayout>("step_book", { projectId, step });
+      layout.value = await call("step_book", { projectId, step });
       await loadHistory(projectId);
       await loadProjects();
     });
@@ -366,7 +368,7 @@ export function useBook(
   }
 
   async function reveal(path: string) {
-    await guard(() => invoke<void>("reveal_in_finder", { path }));
+    await guard(() => call("reveal_in_finder", { path }));
   }
 
   return {

@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 import type { CacheStatus } from "~/types/storage";
 
 /**
@@ -11,11 +11,11 @@ export function useCacheStorage() {
   const error = ref<string | null>(null);
   const busy = ref(false);
 
-  async function run(command: string, args?: Record<string, unknown>) {
+  async function run(request: () => Promise<CacheStatus>) {
     busy.value = true;
     error.value = null;
     try {
-      status.value = await invoke<CacheStatus>(command, args);
+      status.value = await request();
     } catch (e) {
       error.value = e instanceof Error ? e.message : String(e);
     } finally {
@@ -27,8 +27,8 @@ export function useCacheStorage() {
     status,
     error,
     busy,
-    refresh: () => run("cache_status"),
-    setLimit: (limitBytes: number) => run("set_cache_limit", { limitBytes }),
-    clearUnused: () => run("clear_unused_cache"),
+    refresh: () => run(() => call("cache_status")),
+    setLimit: (limitBytes: number) => run(() => call("set_cache_limit", { limitBytes })),
+    clearUnused: () => run(() => call("clear_unused_cache")),
   };
 }
