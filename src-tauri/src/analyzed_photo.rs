@@ -9,8 +9,8 @@
 //! **Required here means required by the engine.** A field is required only
 //! if `book::cull::from_features` refuses a record without it. Every other
 //! field is optional, even ones Swift always writes, so any record the engine
-//! accepts also converts. Making `hasText` required, say, would drop a photo
-//! from the screen while the book still used it.
+//! accepts also converts. Making `thumbnailPath` required, say, would drop a
+//! photo from the screen while the book still used it.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -91,12 +91,17 @@ impl PartialAnalyzedPhoto {
     }
 }
 
-/// A fully ranked photo, delivered in `AnalysisEvent::Done`: the sidecar's
-/// features (minus `phash`, which JavaScript cannot hold exactly) plus the
+/// A fully ranked photo, delivered in `AnalysisEvent::Done`: what the
+/// contact sheet and draft screen read of a sidecar features record, plus the
 /// whole-set derivations `commands::finalize_photos` stamps on.
 ///
-/// The webview reads few of these fields and never sends them back:
-/// `generate_book` builds from the run's photos as Rust cached them.
+/// **Only what the webview reads.** The engine's inputs (`featurePrint`,
+/// `palette`, `faces`, `saliencyBox`, clipping and the raw scores) stay in
+/// Rust: `analyze_folders` caches the run in `AnalysedRuns`, and every
+/// command that judges or builds a book reads it there by run id. Sending
+/// them was 5.8 KB a photo, 4.1 KB of it the base64 feature print -- 16 MB of
+/// JSON for a 2,784-photo folder that nothing on screen used. Add a field here
+/// only when a screen reads it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -106,48 +111,17 @@ pub struct AnalyzedPhoto {
     pub hash: String,
     pub width: u32,
     pub height: u32,
+    /// Read for `captureDate`, which dates an event's title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub exif: Option<ExifData>,
     pub is_utility: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub aesthetic_score: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub sharpness: Option<f64>,
-    pub faces: Vec<FaceObservation>,
     pub face_count: usize,
-    pub face_area_fraction: f64,
     /// See `PartialAnalyzedPhoto::smile_fraction`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub smile_fraction: Option<f64>,
-    /// `[x, y, w, h]`, image-normalised, top-left origin. Absent when Vision
-    /// found no attention box.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub saliency_box: Option<Vec<f64>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub horizon_tilt_deg: Option<f64>,
     pub scene_tags: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub has_text: Option<bool>,
-    pub palette: Vec<PaletteColor>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub warmth: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub contrast: Option<f64>,
-    pub clipped_low: f64,
-    pub clipped_high: f64,
-    /// Vision's feature print, base64. Absent when Vision produced none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub feature_print: Option<String>,
     /// See `PartialAnalyzedPhoto::thumbnail_path`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -206,40 +180,4 @@ pub struct ExifData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub flash_fired: Option<bool>,
-}
-
-/// One face, as the sidecar's `FaceObservation` writes it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct FaceObservation {
-    /// `[x, y, w, h]`, image-normalised, top-left origin.
-    #[serde(rename = "box")]
-    pub box_: [f64; 4],
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub yaw: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub pitch: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub roll: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub capture_quality: Option<f64>,
-    /// The outer lip contour, image-normalised `[x, y]` points.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub outer_lips: Option<Vec<Vec<f64>>>,
-}
-
-/// One dominant colour, as the sidecar's `PaletteColor` writes it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
-pub struct PaletteColor {
-    pub r: f64,
-    pub g: f64,
-    pub b: f64,
-    pub weight: f64,
 }

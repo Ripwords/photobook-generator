@@ -12,18 +12,6 @@
 import type { AnalyzedPhoto } from "../../app/types/features";
 
 /**
- * The engine-only keys `AnalyzedPhoto` deliberately does not declare, which
- * Rust reads off the forwarded records. Nothing in the harness parses them;
- * they are here so the mock's records are the same SHAPE as the real ones.
- */
-interface EnginePhoto extends AnalyzedPhoto {
-  faces: { captureQuality: number }[];
-  faceAreaFraction: number;
-  saliencyBox: { x: number; y: number; w: number; h: number };
-  palette: number[][];
-}
-
-/**
  * Picsum ids picked by eye to look like one trip: coast, mountains, towns and
  * food, no laptops or flat lays. Pinned by id so every run, and every
  * screenshot, shows the same pictures.
@@ -51,7 +39,7 @@ export function thumbnail(index: number, landscape: boolean): string {
  * badge it can draw and the keeper count is not simply the total.
  */
 export function mockPhotos(count = 36): AnalyzedPhoto[] {
-  const photos: EnginePhoto[] = [];
+  const photos: AnalyzedPhoto[] = [];
 
   for (let i = 0; i < count; i += 1) {
     const label = `IMG_${String(1000 + i)}`;
@@ -83,10 +71,6 @@ export function mockPhotos(count = 36): AnalyzedPhoto[] {
       // and runs over a day and a half, so the sheet titles them by date.
       exif: { captureDate: MAR12 + Math.floor(i / 9) * 3 * DAY + 8 * HOUR + (i % 9) * 4 * HOUR },
       kept: !isUtility && (!burst || winner),
-      faces: Array.from({ length: i % 4 }, () => ({ captureQuality: 0.6 })),
-      faceAreaFraction: (i % 4) * 0.04,
-      saliencyBox: { x: 0.2, y: 0.2, w: 0.6, h: 0.6 },
-      palette: [[0.6, 0.1, -0.05]],
     });
   }
 

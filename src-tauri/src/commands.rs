@@ -327,7 +327,7 @@ pub(crate) fn partial_photo(features: &serde_json::Value) -> Option<PartialAnaly
 ///
 /// A record that does not convert is logged and left out. It cannot happen
 /// for a record `engine_can_read` accepted, because `AnalyzedPhoto` requires
-/// exactly what `book::cull::from_features` requires and nothing more.
+/// nothing that `book::cull::from_features` does not.
 pub(crate) fn wire_photos(ok: &[serde_json::Value]) -> Vec<AnalyzedPhoto> {
     ok.iter()
         .filter_map(|record| {
@@ -5403,13 +5403,40 @@ mod tests {
         })
     }
 
-    /// The type must not change the wire: what the webview received as an
-    /// untyped record it now receives as an `AnalyzedPhoto`, key for key.
+    /// The webview gets the fields it reads and nothing else. The engine's
+    /// inputs -- above all `featurePrint`, ~4.1 KB of base64 of a 5.8 KB
+    /// record -- stay in Rust, where `AnalysedRuns` already holds them for
+    /// every command that builds or judges a book.
     #[test]
-    fn wire_photos_sends_a_finalized_record_unchanged() {
+    fn wire_photos_sends_only_the_fields_the_webview_reads() {
+        let sent = serde_json::to_value(wire_photos(&[finalized_record()])).unwrap();
+        let keys: BTreeSet<&str> = sent[0].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(
+            keys,
+            BTreeSet::from([
+                "status", "path", "hash", "width", "height", "exif", "isUtility", "faceCount",
+                "smileFraction", "sceneTags", "thumbnailPath", "aestheticPct", "sharpnessPct",
+                "nearDupCluster", "eventCluster", "utcOffsetSec", "kept",
+            ])
+        );
+    }
+
+    /// `record` reduced to the keys `wire_photos` sends.
+    fn webview_fields(record: &serde_json::Value) -> serde_json::Value {
+        let sent = serde_json::to_value(wire_photos(&[finalized_record()])).unwrap();
+        let keep = sent[0].as_object().unwrap();
+        serde_json::Value::Object(
+            record.as_object().unwrap().iter().filter(|(k, _)| keep.contains_key(*k)).map(|(k, v)| (k.clone(), v.clone())).collect(),
+        )
+    }
+
+    /// The fields that are sent arrive as the sidecar and `finalize_photos`
+    /// wrote them, value for value.
+    #[test]
+    fn wire_photos_sends_its_fields_unchanged() {
         let record = finalized_record();
         let sent = wire_photos(std::slice::from_ref(&record));
-        assert_eq!(serde_json::to_value(&sent).unwrap(), serde_json::json!([record]));
+        assert_eq!(serde_json::to_value(&sent).unwrap(), serde_json::json!([webview_fields(&record)]));
     }
 
     /// An optional key the sidecar omitted stays omitted rather than
@@ -5418,35 +5445,39 @@ mod tests {
     #[test]
     fn wire_photos_keeps_absent_keys_absent() {
         let mut record = finalized_record();
-        for key in ["smileFraction", "saliencyBox", "horizonTiltDeg", "featurePrint", "thumbnailPath"] {
+        for key in ["smileFraction", "thumbnailPath", "exif"] {
             record.as_object_mut().unwrap().remove(key);
         }
         record["utcOffsetSec"] = serde_json::Value::Null;
         let sent = wire_photos(std::slice::from_ref(&record));
-        assert_eq!(serde_json::to_value(&sent).unwrap(), serde_json::json!([record]));
+        assert_eq!(serde_json::to_value(&sent).unwrap(), serde_json::json!([webview_fields(&record)]));
     }
 
-    /// `AnalyzedPhoto` requires exactly what `book::cull::from_features`
-    /// requires. A key the engine needs and the type did not would let a
-    /// photo the engine refuses reach the screen; a key the type needs and
-    /// the engine did not would drop a photo from the screen while the book
-    /// still used it.
+    /// `AnalyzedPhoto` requires nothing `book::cull::from_features` does not.
+    /// A key the type needed and the engine did not would drop a photo from
+    /// the screen while the book still used it. (The other direction is
+    /// `engine_can_read`'s job: a record the engine refuses never reaches
+    /// `finalize_photos`.)
     #[test]
-    fn analyzed_photo_requires_what_the_engine_requires_and_nothing_else() {
+    fn analyzed_photo_requires_nothing_the_engine_does_not() {
         let record = finalized_record();
         assert!(crate::book::cull::from_features(&record).is_some(), "sanity: the record parses");
+        let mut required_by_type = 0;
         for key in record.as_object().unwrap().keys() {
+            // `finalize_photos` stamps these for the webview alone.
+            if key == "status" || key == "faceCount" || key == "kept" || key == "utcOffsetSec" {
+                continue;
+            }
             let mut without = record.clone();
             without.as_object_mut().unwrap().remove(key);
             let engine = crate::book::cull::from_features(&without).is_some();
             let wire = AnalyzedPhoto::deserialize(&without).is_ok();
-            // Neither reads these two: `finalize_photos` stamps them for the
-            // webview alone.
-            if key == "status" || key == "faceCount" || key == "kept" || key == "utcOffsetSec" {
-                continue;
+            if !wire {
+                required_by_type += 1;
+                assert!(!engine, "without `{key}` the engine still builds with the photo, but the screen drops it");
             }
-            assert_eq!(wire, engine, "without `{key}`: the engine accepts it {engine}, the type {wire}");
         }
+        assert!(required_by_type > 0, "sanity: the type requires something");
     }
 
     #[test]
