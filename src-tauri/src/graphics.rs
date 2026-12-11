@@ -27,7 +27,7 @@ pub enum GraphicsMode {
 /// What the editor actually draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
-#[ts(export)]
+#[ts(export, rename = "GraphicsLevel")]
 pub enum Level {
     Low,
     Optimised,
@@ -82,8 +82,7 @@ pub fn auto_level(memory_bytes: Option<u64>) -> Option<Level> {
     })
 }
 
-/// Mirrors `app/types/graphics.ts`, pinned by
-/// `tests/fixtures/wire/graphics-status.json`.
+/// Pinned by `tests/fixtures/wire/graphics-status.json`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

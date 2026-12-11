@@ -25,7 +25,7 @@ const POPUP_PREFIX: &str = "pixajoy-login-popup-";
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, rename = "ProviderStatus")]
 pub struct Status {
     pub signed_in: bool,
     pub email: Option<String>,

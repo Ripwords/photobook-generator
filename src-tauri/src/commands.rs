@@ -287,7 +287,7 @@ pub enum AnalysisEvent {
         /// deltas -- read the latest event's value directly (e.g. for
         /// "analysed X / Y"), never sum these fields across events. Summing
         /// double-counts every photo already reflected in an earlier
-        /// `Batch`. Mirrored in `BatchEvent` in `app/types/features.ts`.
+        /// `Batch`.
         analysed: usize,
         cached: usize,
         failed: usize,
@@ -462,9 +462,8 @@ pub(crate) fn finalize_photos(mut ok: Vec<serde_json::Value>) -> Vec<serde_json:
 /// sharpness tie on face capture quality and only then on aesthetic,
 /// TypeScript went straight from sharpness to aesthetic. The contact sheet
 /// could therefore show a different set of survivors from the one the book
-/// was built out of, in both count and identity. The webview cannot fix that
-/// by copying the Rust rule more carefully, because `AnalyzedPhoto` does not
-/// even carry `captureQuality` -- the tie-break input is not on the wire.
+/// was built out of, in both count and identity. Copying the Rust rule more
+/// carefully would still leave two implementations to keep in step.
 /// Sending the ANSWER instead of the inputs removes the second implementation
 /// entirely; `keepers()` in `app/types/features.ts` is now a filter on this
 /// flag and contains no ranking of its own.
@@ -1080,14 +1079,11 @@ async fn analyze_folders_gated(
 // =====================================================================
 // Phase 2: recommend a book, generate and save one, export it.
 //
-// Every type in this section crosses to the webview, where NOTHING checks
-// it: `AnalysisSummary.photos` is untyped `serde_json::Value` and each
-// command's return shape is hand-mirrored by an interface in
-// `app/types/book.ts`. A field renamed on one side and not the other is a
-// silent `undefined` at runtime, not a build error. Each one is therefore
-// pinned by name against a committed fixture in `tests/fixtures/wire/` that
-// `tests/book.test.ts` reads independently -- see that directory's README
-// for why a Rust-to-Rust round-trip cannot do this job.
+// Every type in this section crosses to the webview. Its TypeScript type is
+// generated from it (`bun run gen:types`), so the field names cannot drift;
+// each one is also pinned against a committed fixture in
+// `tests/fixtures/wire/` that `tests/book.test.ts` reads independently, which
+// pins the values -- see that directory's README.
 // =====================================================================
 
 /// The page lengths the user can choose between: Pixajoy's two published
@@ -5354,8 +5350,7 @@ mod tests {
     /// JSON entirely (`encodeIfPresent`), so the key is genuinely ABSENT from
     /// `features`, not present with a JSON `null`. `partial_photo` must
     /// preserve that absence rather than manufacturing an explicit `null` --
-    /// see the comment on `AnalyzedPhoto.smileFraction` in
-    /// `app/types/features.ts`.
+    /// see `PartialAnalyzedPhoto::smile_fraction`.
     #[test]
     fn partial_photo_omits_smile_fraction_when_absent_rather_than_nulling_it() {
         let features = full_features(serde_json::json!({}));

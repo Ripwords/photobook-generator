@@ -3,4 +3,4 @@
 /**
  * What the editor actually draws.
  */
-export type Level = "low" | "optimised" | "maximum";
+export type GraphicsLevel = "low" | "optimised" | "maximum";

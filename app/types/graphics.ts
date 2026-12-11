@@ -1,24 +1,8 @@
 import type { BookLayout, PreviewPhoto } from "./preview";
 
-/** Mirrors `graphics::GraphicsMode`: what the user chose. */
-export type GraphicsMode = "auto" | "low" | "optimised" | "maximum";
+import type { GraphicsLevel, GraphicsMode, GraphicsStatus, PreviewItem } from "./generated";
 
-/** Mirrors `graphics::Level`: what the editor draws. */
-export type GraphicsLevel = "low" | "optimised" | "maximum";
-
-/** Mirrors `graphics::GraphicsStatus`, pinned by `tests/fixtures/wire/graphics-status.json`. */
-export interface GraphicsStatus {
-  mode: GraphicsMode;
-  /** What Auto picks on this Mac; `null` when it could not tell, which hides Auto. */
-  detected: GraphicsLevel | null;
-  effective: GraphicsLevel;
-}
-
-/** Mirrors `protocol::PreviewItem`. */
-export interface PreviewItem {
-  path: string;
-  hash: string;
-}
+export type { GraphicsLevel, GraphicsMode, GraphicsStatus, PreviewItem };
 
 /** Hash to the sharper preview file written for it at the current level. */
 export type PreviewFiles = Record<string, string>;

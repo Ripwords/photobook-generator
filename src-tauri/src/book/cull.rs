@@ -190,10 +190,9 @@ enum Derived {
 /// entirely when Vision returns no attention box, which happens on real
 /// images -- so it stays `Option<Rect>`.
 ///
-/// This is why `AnalyzedPhoto` in `app/types/features.ts` is dangerous to
-/// reshape: it declares none of these engine-only keys, so a `.map()` in the
-/// webview type-checks while dropping them. It now fails loudly here instead
-/// of quietly producing a one-photo book.
+/// This is why the webview must forward `AnalyzedPhoto`s as they came: a
+/// `.map()` that rebuilt one from the keys a screen reads would drop these.
+/// It now fails loudly here instead of quietly producing a one-photo book.
 pub fn from_features(v: &serde_json::Value) -> Option<Photo> {
     parse_features(v, Derived::Required)
 }

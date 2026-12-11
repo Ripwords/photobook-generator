@@ -1,26 +1,6 @@
-/** The print services a book can be sent to. Mirrors Rust's `ProviderId`. */
-export type ProviderId = "pixajoy";
+import type { ProviderId, ProviderStatus, SendEvent, SendPlan } from "./generated";
 
-/** Mirrors `provider_status`. An expired sign-in reads as `signedIn: false`. */
-export interface ProviderStatus {
-  signedIn: boolean;
-  email: string | null;
-}
-
-/** Mirrors `provider_send_plan`. `pageCount` is what Pixajoy receives, padded and even. */
-export interface SendPlan {
-  bookPages: number;
-  pageCount: number;
-}
-
-/** Mirrors Rust's `SendEvent`, streamed over a `tauri::ipc::Channel`. */
-export type SendEvent =
-  | { kind: "exporting"; done: number; total: number }
-  | { kind: "creating" }
-  | { kind: "uploading"; done: number; total: number }
-  | { kind: "layingOut" }
-  | { kind: "done"; projectName: string; openUrl: string }
-  | { kind: "failed"; message: string; projectName: string | null };
+export type { ProviderId, ProviderStatus, SendEvent, SendPlan };
 
 /** What the send dialog shows. `progress` is 0..1, or `null` for indeterminate. */
 export type SendView =

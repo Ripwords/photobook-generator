@@ -1,8 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ModelProvider } from "~/agent/fetch";
+import type { KeyStatus } from "~/types/generated";
 
-/** Mirrors `agent::keys::KeyStatus`: whether each provider has a usable key. */
-export type KeyStatus = Record<ModelProvider, boolean>;
+export type { KeyStatus };
 
 /**
  * Which API keys are set, and saving or clearing them. The keys themselves

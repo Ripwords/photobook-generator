@@ -28,6 +28,6 @@ photos: Array<PartialAnalyzedPhoto>,
  * deltas -- read the latest event's value directly (e.g. for
  * "analysed X / Y"), never sum these fields across events. Summing
  * double-counts every photo already reflected in an earlier
- * `Batch`. Mirrored in `BatchEvent` in `app/types/features.ts`.
+ * `Batch`.
  */
 analysed: number, cached: number, failed: number, } | { "kind": "done", summary: AnalysisSummary, };
