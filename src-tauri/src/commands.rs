@@ -1433,16 +1433,56 @@ pub fn load_project_photos(db: &Db, project_id: i64) -> Result<Vec<Photo>, Strin
 /// so every row goes stale at once); both produce the same instruction,
 /// because from the user's side they are the same problem.
 pub(crate) fn resolve_photos(db: &Db, hashes: &[String]) -> Result<Vec<Photo>, String> {
-    cached_records(db, hashes)?
-        .iter()
-        .map(|value| {
-            crate::book::cull::from_cached_features(value).ok_or_else(|| {
-                format!(
-                    "A cached photo record is missing fields the layout engine needs -- {RESOLVE_REMEDY}."
-                )
+    Ok(ResolvedPhotos::load(db, hashes)?.photos)
+}
+
+/// A saved book's cached records and the engine photos parsed from them, in
+/// `photo_hashes` order, read once for a whole command.
+///
+/// **Read once.** Reading and parsing the records is most of what a layout
+/// costs: 26 ms for a 2,784-photo book, against 5 ms to turn them into
+/// photos. `layout_of` used to read them twice (once for the chapters, once
+/// for the thumbnails) and `edit_book` a third time for the edit: 61 ms per
+/// layout and 93 ms per edit on that book, against 30 and 31 ms read once.
+pub(crate) struct ResolvedPhotos {
+    records: Vec<serde_json::Value>,
+    photos: Vec<Photo>,
+}
+
+impl ResolvedPhotos {
+    /// All or nothing, with `resolve_photos`'s errors -- see there.
+    pub(crate) fn load(db: &Db, hashes: &[String]) -> Result<Self, String> {
+        let records = cached_records(db, hashes)?;
+        let photos = records
+            .iter()
+            .map(|value| {
+                crate::book::cull::from_cached_features(value).ok_or_else(|| {
+                    format!(
+                        "A cached photo record is missing fields the layout engine needs -- {RESOLVE_REMEDY}."
+                    )
+                })
             })
-        })
-        .collect()
+            .collect::<Result<_, _>>()?;
+        Ok(Self { records, photos })
+    }
+
+    /// `book_photos` for `book`: restamped to place chapters when it has
+    /// Places on.
+    pub(crate) fn for_book(&self, book: &Book) -> std::borrow::Cow<'_, [Photo]> {
+        with_chapters(&self.photos, book.options.places)
+    }
+
+    /// `resolve_preview_photos`'s list -- see there.
+    pub(crate) fn preview(&self) -> Vec<crate::preview::PreviewPhoto> {
+        self.photos
+            .iter()
+            .zip(&self.records)
+            .map(|(photo, value)| {
+                let thumbnail = value["thumbnailPath"].as_str().map(std::string::ToString::to_string);
+                crate::preview::preview_photo(photo, thumbnail)
+            })
+            .collect()
+    }
 }
 
 const RESOLVE_REMEDY: &str = "re-analyse the source folder, then generate the book again";
@@ -1490,20 +1530,7 @@ pub(crate) fn resolve_preview_photos(
     db: &Db,
     hashes: &[String],
 ) -> Result<Vec<crate::preview::PreviewPhoto>, String> {
-    let records = cached_records(db, hashes)?;
-    records
-        .iter()
-        .map(|value| {
-            let photo = crate::book::cull::from_cached_features(value).ok_or_else(|| {
-                format!(
-                    "A cached photo record is missing fields the layout engine needs -- {RESOLVE_REMEDY}."
-                )
-            })?;
-            let thumbnail =
-                value["thumbnailPath"].as_str().map(std::string::ToString::to_string);
-            Ok(crate::preview::preview_photo(&photo, thumbnail))
-        })
-        .collect()
+    Ok(ResolvedPhotos::load(db, hashes)?.preview())
 }
 
 /// How many photos a library card's cover mosaic shows.
@@ -1563,9 +1590,13 @@ pub(crate) fn book_chapters(book: &Book, photos: &[Photo]) -> Vec<Chapter> {
 
 /// The preview payload for a saved book, chapters included.
 pub(crate) fn layout_of(db: &Db, project: &Project, lib: &Library) -> Result<BookLayout, String> {
-    let chapters = book_chapters(&project.book, &book_photos(db, project)?);
-    let photos = resolve_preview_photos(db, &project.photo_hashes)?;
-    Ok(crate::preview::book_layout(project.id, &project.book, photos, lib, &chapters))
+    Ok(layout_from(&ResolvedPhotos::load(db, &project.photo_hashes)?, project, lib))
+}
+
+/// `layout_of` over photos the caller already resolved for `project`.
+fn layout_from(resolved: &ResolvedPhotos, project: &Project, lib: &Library) -> BookLayout {
+    let chapters = book_chapters(&project.book, &resolved.for_book(&project.book));
+    crate::preview::book_layout(project.id, &project.book, resolved.preview(), lib, &chapters)
 }
 
 /// The recommended book length and what each length would cost.
@@ -2892,35 +2923,48 @@ pub async fn edit_book(
 ) -> Result<BookLayout, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let db = Db::open(&database_path(&app)?).map_err(|e| e.to_string())?;
-        let mut project = db
-            .load_project(project_id)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| format!("project {project_id} no longer exists"))?;
-        let lib = book_library(&app, &db, &project.book.spec)?;
-        let spec_before = project.book.spec;
         let weights = load_weights(&app);
-        let parsed = book_photos(&db, &project)?;
-        // Asked before the edit lands: the label for a slot edit depends on
-        // the size the slot HAD, which applying it overwrites.
-        let label = edit_label(&edit, &project.book);
-        crate::book::edit::apply(&mut project.book, &edit, &lib, &parsed, &weights)
-            .map_err(|e| e.to_string())?;
-        let changed = db
-            .commit_book(project_id, &project.book, label)
-            .map_err(|e| e.to_string())?;
-        if changed == 0 {
-            return Err(format!("project {project_id} no longer exists"));
-        }
-        // A new print size admits and refuses user layouts afresh.
-        let lib = if project.book.spec == spec_before {
-            lib
-        } else {
-            book_library(&app, &db, &project.book.spec)?
-        };
-        layout_of(&db, &project, &lib)
+        edit_saved_book(&db, project_id, edit, &weights, |spec| book_library(&app, &db, spec))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// `edit_book`'s body, without the `AppHandle`: `library` is the library a
+/// book at that print size sees.
+///
+/// The photos are resolved once and serve both the edit and the layout it
+/// answers with. An edit never changes which photos the book is defined over
+/// (`photo_hashes`), so the second read `layout_of` would make returns the
+/// same records.
+pub(crate) fn edit_saved_book(
+    db: &Db,
+    project_id: i64,
+    edit: crate::book::edit::BookEdit,
+    weights: &Weights,
+    library: impl Fn(&PrintSpec) -> Result<Library, String>,
+) -> Result<BookLayout, String> {
+    let mut project = db
+        .load_project(project_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("project {project_id} no longer exists"))?;
+    let lib = library(&project.book.spec)?;
+    let spec_before = project.book.spec;
+    let resolved = ResolvedPhotos::load(db, &project.photo_hashes)?;
+    // Asked before the edit lands: the label for a slot edit depends on
+    // the size the slot HAD, which applying it overwrites.
+    let label = edit_label(&edit, &project.book);
+    let photos = resolved.for_book(&project.book);
+    crate::book::edit::apply(&mut project.book, &edit, &lib, &photos, weights).map_err(|e| e.to_string())?;
+    let changed = db
+        .commit_book(project_id, &project.book, label)
+        .map_err(|e| e.to_string())?;
+    if changed == 0 {
+        return Err(format!("project {project_id} no longer exists"));
+    }
+    // A new print size admits and refuses user layouts afresh.
+    let lib = if project.book.spec == spec_before { lib } else { library(&project.book.spec)? };
+    Ok(layout_from(&resolved, &project, &lib))
 }
 
 /// Steps the saved book one state back or forward along its own timeline --
@@ -7286,6 +7330,55 @@ mod tests {
         let events: BTreeSet<u32> = reopened.iter().map(|p| p.event_cluster).collect();
         assert_eq!(events.len(), 2, "the two place chapters, not the one time event");
         assert_eq!(book_chapters(&project.book, &reopened).len(), 2);
+    }
+
+    /// What `edit_book` answers with is the layout of the book it saved,
+    /// place chapters included: the screen replaces itself with this, so a
+    /// layout built from anything but the saved book (the pre-edit book, or
+    /// photos never restamped to places) would leave the two disagreeing.
+    #[test]
+    fn an_edit_answers_with_the_saved_books_layout() {
+        let db = Db::open_in_memory().unwrap();
+        let records = two_place_records();
+        cache_records(&db, &records);
+        let photos = photos_from_records(&records).unwrap();
+        let meta = NewProject {
+            options: BookOptions { places: true, ..BookOptions::default() },
+            ..new_project("Iceland", 20, 3)
+        };
+        let id = generate_and_save(&db, &meta, &photos, &shipped_library(), &Weights::default(), &Overrides::new(), &EventTiers::new())
+            .unwrap()
+            .project_id;
+        let library = |spec: &PrintSpec| Ok(shipped_library().with_custom(&[], spec));
+        let layout_now = || {
+            let project = db.load_project(id).unwrap().unwrap();
+            layout_of(&db, &project, &library(&project.book.spec).unwrap()).unwrap()
+        };
+        let before = layout_now();
+        let opening = (1..20).find(|&o| {
+            edit_saved_book(&db, id, crate::book::edit::BookEdit::Regenerate { opening: o }, &Weights::default(), library).is_ok()
+        });
+        assert!(opening.is_some(), "sanity: some opening has an alternative layout");
+
+        let answered = edit_saved_book(&db, id, crate::book::edit::BookEdit::Shuffle, &Weights::default(), library).unwrap();
+
+        let saved = layout_now();
+        // Crops are left out of the comparison: `book_json` goes through
+        // serde_json's float parser, which can land one ULP off, so a crop
+        // read back from the database is not always bit-identical to the one
+        // that was written. Every other field must match exactly.
+        fn without_crops(layout: &BookLayout) -> serde_json::Value {
+            let mut value = serde_json::to_value(layout).unwrap();
+            for page in value["pages"].as_array_mut().unwrap() {
+                for placement in page["placements"].as_array_mut().unwrap() {
+                    placement.as_object_mut().unwrap().remove("crop");
+                }
+            }
+            value
+        }
+        assert_eq!(without_crops(&answered), without_crops(&saved));
+        assert_ne!(without_crops(&answered), without_crops(&before), "sanity: the edits changed the book");
+        assert_eq!(answered.chapters.len(), 2, "the two place chapters, not the one time event");
     }
 
     /// A library cover is decoration, so a photo it cannot show is skipped
