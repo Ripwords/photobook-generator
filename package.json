@@ -15,7 +15,7 @@
     "test": "vitest run",
     "test:rust": "cd src-tauri && cargo test",
     "test:swift": "swift test --package-path sidecar",
-    "typecheck": "nuxt prepare && vue-tsc --noEmit -p .nuxt/tsconfig.app.json",
+    "typecheck": "nuxt prepare && vue-tsc --noEmit -p .nuxt/tsconfig.app.json && tsc --noEmit -p tests/types/tsconfig.json",
     "lint": "oxlint --deny-warnings",
     "lint:fix": "oxlint --fix --deny-warnings",
     "fmt": "oxfmt",

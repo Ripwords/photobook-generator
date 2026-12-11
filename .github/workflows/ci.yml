@@ -65,6 +65,18 @@ jobs:
       - name: Build sidecar
         id: sidecar
         run: bun run sidecar
+      # app/types/generated/ is committed. Regenerating it must change
+      # nothing, or a Rust wire type changed without the TypeScript side
+      # seeing it. `add -N` makes a newly generated file show in the diff.
+      - name: Generated TypeScript types are current
+        if: ${{ !cancelled() && steps.sidecar.outcome == 'success' }}
+        run: |
+          bun run gen:types
+          git add --intent-to-add app/types/generated
+          git diff --exit-code --stat app/types/generated || {
+            echo "::error::app/types/generated is stale. Run bun run gen:types and commit the result."
+            exit 1
+          }
       # Wrapped so a hang fails in minutes with every thread's stack in the
       # log, rather than running silently until someone cancels the job.
       - name: Swift tests

@@ -9,6 +9,8 @@
 # u64/i64 to `number`. Needs the sidecar built first, like every cargo step.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# A fixed glob order, so index.ts is the same on every machine.
+export LC_ALL=C
 
 OUT="app/types/generated"
 rm -rf "$OUT"
