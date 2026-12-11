@@ -1,23 +1,29 @@
 # PhotobookGen
 
 macOS-only desktop app (Tauri 2 + Nuxt 4 + Swift sidecar, arm64, macOS 15+) that turns a
-folder of photos into a print-ready photobook. Phase 1 (on-device analysis) is complete;
-Phases 2-5 are not built.
+folder of photos into a print-ready photobook. All five design phases are built (analysis,
+layout and export, spread controls, editor, chat agent), plus Send to Pixajoy; master is at
+v0.5.0.
 
 ## Read first
 
 **`docs/PROJECT-STATUS.md`** — current state, what is not built, what is verified versus
 merely assumed, and the traps that already caused real bugs. Read it before writing code.
+`docs/status-history.md` is its archive: dated narratives and the measurements behind each
+ruling, some of it describing behaviour that has since changed.
 
-- `docs/superpowers/specs/2026-08-12-photobook-generator-design.md` — design. Accurate.
+- `docs/superpowers/specs/2026-08-12-photobook-generator-design.md` — design. Accurate, except that export ships the
+  user's own cropped photos, not composited pages.
 - `docs/superpowers/plans/2026-08-12-phase-1-analysis-pipeline.md` — Phase 1 plan. **Parts
   are wrong and carry `⚠️ SUPERSEDED` warnings.** Following the original text reintroduces
   two real bugs.
 
 ## Hard constraints
 
-- **Images never leave the machine.** All pixel analysis is on-device. Only derived JSON
-  may be sent anywhere. Never propose a hosted vision model.
+- **Images never leave the machine**, with one user-initiated exception: **Send to Pixajoy**
+  uploads the photos a book shows to the user's own Pixajoy account. All pixel analysis is
+  on-device. Everything else (the chat, geocoding) sends derived data only. Never propose a
+  hosted vision model.
 - **arm64 only, macOS 15+.** Never configure a universal build.
 - **`bun run sidecar` before any `cargo` command.** `tauri-build` validates the
   `externalBin` path at compile time.

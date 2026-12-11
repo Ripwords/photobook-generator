@@ -18,6 +18,7 @@ bun run test        # frontend tests (Vitest)
 bun run test:rust   # Rust tests (cargo test)
 bun run test:swift  # Swift sidecar tests (swift test)
 bun run lint        # oxlint; warnings are failures
+bun run typecheck   # nuxt prepare + vue-tsc, the only step that type checks templates
 bun run check:build # nuxt generate, the only step that compiles .vue files
 bun run build       # PhotobookGen.app and the dmg, under src-tauri/target/.../bundle/
 ```
