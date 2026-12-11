@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod analyzed_photo;
 pub mod book;
 pub mod cache;
 pub mod cluster;

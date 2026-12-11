@@ -10,11 +10,12 @@
  */
 import { tool, type Tool } from "ai";
 import { z } from "zod";
+import type { call } from "~/ipc/commands";
 import type { BookEdit, PlacementRef } from "~/types/preview";
 import type { AgentOpening, AgentPhoto, AgentSlot, AgentView } from "./view";
 
-/** Tauri's `invoke`, narrowed to what the tools call. Injected so tests need no Tauri. */
-export type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+/** The typed command call (`~/ipc/commands`). Injected so tests need no Tauri. */
+export type Invoke = typeof call;
 
 /**
  * Orders the photos that match `query`, best first, by `AgentPhoto.id`.
@@ -300,7 +301,7 @@ export function createAgentTools(projectId: number, deps: AgentToolDeps): AgentT
   const { invoke, rankPhotos = tagRanker } = deps;
   const readView = async () => {
     try {
-      return (await invoke("agent_view", { projectId })) as AgentView;
+      return await invoke("agent_view", { projectId });
     } catch {
       throw new Error(COMMAND_FAILED);
     }
@@ -313,7 +314,7 @@ export function createAgentTools(projectId: number, deps: AgentToolDeps): AgentT
       execute: async (input: unknown) => {
         if (!spec.writes) return spec.read(input, { view: await readView(), rankPhotos });
         try {
-          return (await invoke("agent_edit", { projectId, edit: spec.toEdit(input) })) as AgentView;
+          return await invoke("agent_edit", { projectId, edit: spec.toEdit(input) });
         } catch (error) {
           const refused = refusedEdit.safeParse(error);
           // The cause can carry a path, and a tool error reaches the model, so it is dropped.

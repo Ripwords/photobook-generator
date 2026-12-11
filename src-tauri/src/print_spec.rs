@@ -12,6 +12,7 @@
 
 use crate::geometry::{CoverSide, Rect, Side};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// Sanity rail, not a Pixajoy fact. A page beyond this is not a book, and
 /// the DPI arithmetic downstream stops meaning anything.
@@ -29,8 +30,9 @@ fn pixajoy_cover_wrap_in() -> f64 {
 
 /// Which measurement a `SpecError` is about, so the UI can point at the
 /// field and render the number in whatever unit is on screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub enum SpecField {
     PageWIn,
     PageHIn,
@@ -42,8 +44,9 @@ pub enum SpecField {
     CoverWrapIn,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(export)]
 pub enum Axis {
     Horizontal,
     Vertical,
@@ -55,8 +58,9 @@ pub enum Axis {
 /// "bleed must be under 5.599 in" to someone typing millimetres. The webview
 /// renders these in the unit on screen, and tests assert by variant instead
 /// of by substring.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[ts(export)]
 pub enum SpecError {
     NotFinite { field: SpecField },
     NotPositive { field: SpecField, value: f64 },
@@ -103,8 +107,9 @@ impl std::error::Error for SpecError {}
 /// row and saved draft written before the cover existed carries a seven-key
 /// spec; requiring the eighth would make all of them fail to open. A missing
 /// wrap only moves the cover, never an interior page.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
 pub struct RawPrintSpec {
     pub page_w_in: f64,
     pub page_h_in: f64,
@@ -122,8 +127,9 @@ pub struct RawPrintSpec {
 /// Private fields with named accessors: the unit is in the name at every
 /// call site (`page_w_in()`, `min_dpi()`), which is what an `Inches(f64)`
 /// newtype would have bought at the cost of arithmetic impls everywhere.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", try_from = "RawPrintSpec")]
+#[ts(export)]
 pub struct PrintSpec {
     page_w_in: f64,
     page_h_in: f64,

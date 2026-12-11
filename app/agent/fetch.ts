@@ -4,35 +4,18 @@
  * the key, so this sends only the URL's path and the body; the SDK's
  * placeholder host and `Authorization` header never leave the webview.
  *
- * The wire types below mirror `agent::request` and are pinned against
+ * The wire types are generated from `agent::request` and pinned against
  * `tests/fixtures/wire/model-events.json` from both languages.
  */
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 
 /** What `@ai-sdk/provider-utils` calls `FetchFunction`. */
 type FetchFunction = typeof globalThis.fetch;
 
-/** Mirrors `agent::keys::Provider`. */
-export type ModelProvider = "deepseek" | "jev";
+import type { ModelEvent, ModelRequestError, Provider as ModelProvider } from "~/types/generated";
 
-/**
- * Mirrors `agent::request::ModelEvent`: at most one `head`, then `chunk`s,
- * then exactly one of `end`, `failed` or `cancelled`. `failed` can come
- * without a `head`.
- */
-export type ModelEvent =
-  | { kind: "head"; status: number; headers: [string, string][] }
-  /** Raw body bytes; a chunk can end inside a UTF-8 character. */
-  | { kind: "chunk"; bytes: number[] }
-  | { kind: "end" }
-  | { kind: "failed"; message: string }
-  | { kind: "cancelled" };
-
-/** Mirrors `agent::request::ModelRequestError`: why Rust refused before connecting. */
-export type ModelRequestError =
-  | { kind: "missingKey"; provider: ModelProvider; message: string }
-  | { kind: "refused"; message: string }
-  | { kind: "keychain"; message: string };
+export type { ModelEvent, ModelProvider, ModelRequestError };
 
 /** No key is saved for `provider`; the UI answers this by asking for one. */
 export class MissingKeyError extends Error {
@@ -109,7 +92,7 @@ export function modelFetch(provider: ModelProvider): FetchFunction {
        */
       const cancel = (error: unknown) => {
         stop(error);
-        void invoke("cancel_model_request", { id });
+        void call("cancel_model_request", { id });
       };
       const abort = () => cancel(abortError());
       signal?.addEventListener("abort", abort);
@@ -124,7 +107,7 @@ export function modelFetch(provider: ModelProvider): FetchFunction {
           cancel: () => {
             if (phase.at === "done") return;
             finish();
-            void invoke("cancel_model_request", { id });
+            void call("cancel_model_request", { id });
           },
         });
         const response = new Response(NULL_BODY_STATUS.has(status) ? null : stream, {
@@ -169,7 +152,7 @@ export function modelFetch(provider: ModelProvider): FetchFunction {
         }
       };
 
-      invoke("model_request", { id, provider, path, body, onEvent }).catch((error: unknown) => {
+      call("model_request", { id, provider, path, body, onEvent }).catch((error: unknown) => {
         if (phase.at !== "done") stop(rejection(error));
       });
     });

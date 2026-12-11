@@ -1,118 +1,29 @@
 import { dateRange } from "./dates";
 
-/**
- * Everything intrinsic to a single photo: derivable the instant that ONE
- * photo has been analyzed, with no knowledge of the rest of the folder.
- * Rust's `partial_photo` (`src-tauri/src/commands.rs`) produces exactly this
- * shape and streams it in `AnalysisEvent.Batch` as each batch of photos
- * finishes, so the UI can render a tile long before the whole folder is
- * done.
- *
- * Deliberately does NOT include `aestheticPct`, `sharpnessPct`,
- * `nearDupCluster`, or `eventCluster` -- those are whole-set derivations
- * (percentile rank, near-duplicate/event clustering) that don't exist, even
- * provisionally, until every photo in the folder has been seen. A tile
- * typed against `PartialAnalyzedPhoto` structurally cannot render a
- * percentile that will later change out from under the viewer.
- */
-export interface PartialAnalyzedPhoto {
-  status: "ok";
-  path: string;
-  hash: string;
-  width: number;
-  height: number;
-  isUtility: boolean;
-  faceCount: number;
-  /**
-   * Swift's synthesized `Codable` uses `encodeIfPresent` for optional
-   * properties, so a `nil` `smileFraction` is OMITTED from the wire JSON
-   * entirely rather than encoded as `null`. `JSON.parse` then leaves this
-   * `undefined`, not `null`, on the deserialized object -- hence `?:` here,
-   * not just `| null`. Always read this through `smilePercent()` below
-   * rather than comparing directly against `null`.
-   */
-  smileFraction?: number | null;
-  sceneTags: string[];
-  /**
-   * Small JPEG contact-sheet thumbnail path, or absent/null if writing it
-   * failed -- same `encodeIfPresent` omission as `smileFraction` above.
-   * Currently safe to read with a plain truthy check (`undefined`, `null`
-   * and `""` are all falsy), but typed accurately here regardless.
-   */
-  thumbnailPath?: string | null;
-  /**
-   * The capture time as the camera's wall clock, Unix seconds (Swift encodes
-   * `secondsSince1970`). Optional for the same `encodeIfPresent` reason, and
-   * absent from records built by hand in tests and the mock.
-   */
-  exif?: { captureDate?: number | null };
-}
+// The analysis records, the user's photo decisions and event tiers cross from
+// Rust, so their types are generated from it (`bun run gen:types`, see
+// `app/types/generated/`). Only the webview's own names for them live here.
+import type {
+  AnalysisEvent,
+  AnalysisSummary,
+  AnalyzedPhoto,
+  EventTiers,
+  Override as PhotoOverride,
+  Overrides as PhotoOverrides,
+  PartialAnalyzedPhoto,
+  Tier,
+} from "./generated";
 
-/**
- * A fully-ranked photo: `PartialAnalyzedPhoto` plus the whole-set
- * derivations that only exist once `analyze_folder` has seen every photo in
- * the folder (Rust's `finalize_photos`, delivered in `AnalysisEvent.Done`).
- *
- * **This interface is a VIEW, not the whole object.** The runtime record also
- * carries engine-only keys the UI has no use for and this type deliberately
- * does not declare -- `faces`, `faceAreaFraction`, `saliencyBox`, `palette`.
- * `recommend_book` and `generate_book` are handed these objects verbatim and
- * Rust reads those keys off them, so an array of `AnalyzedPhoto` must be
- * FORWARDED, never rebuilt: a `.map()` that reshapes to the declared fields
- * type-checks and drops the rest. Rust's `book::cull::from_features` now
- * refuses such a record outright (before, it defaulted the missing keys and
- * the book came out with one photo in it, silently), so the failure is a
- * command error rather than a wrong book -- but the rule is still "pass the
- * object through untouched".
- */
-export interface AnalyzedPhoto extends PartialAnalyzedPhoto {
-  aestheticPct: number;
-  sharpnessPct: number;
-  nearDupCluster: number;
-  eventCluster: number;
-  /**
-   * Whether this photo survives culling -- Rust's VERDICT, not an input to
-   * one. Stamped by `commands::stamp_kept` from `book::cull::cull`, the
-   * single authority on which photo survives, and the same function the
-   * printed book is built from.
-   *
-   * Do NOT recompute this in the webview. It used to be recomputed here (see
-   * `keepers()` below) and the two implementations ranked differently, so the
-   * contact sheet could disagree with the book about both the count and the
-   * identity of the survivors. The webview cannot get it right by copying the
-   * rule more carefully either: the rule's sharpness tie-break reads a face's
-   * `captureQuality`, which `AnalyzedPhoto` does not carry.
-   *
-   * Only present on a fully-ranked photo, never on a streaming
-   * `PartialAnalyzedPhoto`: culling is a whole-set derivation (it needs
-   * `nearDupCluster`, which does not exist until every photo has been seen),
-   * exactly like the percentiles above it.
-   */
-  kept: boolean;
-}
-
-/**
- * What the USER said about a photo, overriding the engine's own verdict.
- * Mirrors Rust's `book::cull::Override`, which serialises lowercase.
- *
- * `"auto"` is the default and is never stored: Rust's `Overrides::set`
- * removes the entry rather than recording it, so "no decision" has exactly
- * one representation on both sides. Setting a photo back to `"auto"` here
- * therefore DELETES its key -- see `withOverride` below.
- */
-export type PhotoOverride = "auto" | "include" | "exclude";
-
-/**
- * Every decision the user has made, keyed by CONTENT HASH -- the same key
- * Rust's `Overrides` uses, and the same key a project's photo list uses, so a
- * decision survives a file being renamed or moved.
- *
- * Held in webview state from the moment it is made on the contact sheet until
- * `generate_book` persists it. That is a deliberate consequence of WHERE the
- * decisions are made: there is no project to attach them to until the book is
- * generated.
- */
-export type PhotoOverrides = Record<string, PhotoOverride>;
+export type {
+  AnalysisEvent,
+  AnalysisSummary,
+  AnalyzedPhoto,
+  EventTiers,
+  PartialAnalyzedPhoto,
+  PhotoOverride,
+  PhotoOverrides,
+  Tier,
+};
 
 /** The decision recorded for a photo, or `"auto"` when none has been made. */
 export function overrideFor(overrides: PhotoOverrides, hash: string): PhotoOverride {
@@ -157,11 +68,7 @@ export function isRanked(photo: PartialAnalyzedPhoto | AnalyzedPhoto): photo is 
   return "aestheticPct" in photo;
 }
 
-/** Mirrors `book::events::Tier`. "Auto" is the absence of a key, never a token. */
-export type Tier = "featured" | "normal" | "brief" | "skipped";
 export const TIERS: readonly Tier[] = ["featured", "normal", "brief", "skipped"];
-/** Mirrors `book::events::EventTiers`: hash -> the user's tier for that photo's event. */
-export type EventTiers = Record<string, Tier>;
 
 /** The map with every one of an event's photos set to `tier` (or cleared), as a NEW object. */
 export function withEventTier(tiers: EventTiers, hashes: readonly string[], tier: Tier | "auto"): EventTiers {
@@ -181,55 +88,14 @@ export interface FailedPhoto {
 
 export type PhotoRecord = AnalyzedPhoto | FailedPhoto;
 
-export interface AnalysisSummary {
-  /**
-   * Which analysis produced this set. Sent back with every command that
-   * answers from Rust's cached copy, so a question about the photos on
-   * screen can never be answered from a different folder's set.
-   */
-  runId: number;
-  total: number;
-  failed: number;
-  cached: number;
-  photos: AnalyzedPhoto[];
-}
-
 export function isFailed(record: PhotoRecord): record is FailedPhoto {
   return record.status === "failed";
 }
 
-// --- Streaming: mirrors Rust's `AnalysisEvent` (`src-tauri/src/commands.rs`)
-// exactly, field for field. Sent over a `tauri::ipc::Channel`, not Tauri's
-// event system -- events are JSON-string-only and explicitly not designed
-// for high-throughput/low-latency streaming per Tauri's own docs, which a
-// folder of hundreds of photos with thumbnails very much is.
-
-export interface ScannedEvent {
-  kind: "scanned";
-  total: number;
-}
-
-export interface BatchEvent {
-  kind: "batch";
-  /** Only the photos that finished in THIS batch -- append these, do not replace. */
-  photos: PartialAnalyzedPhoto[];
-  /**
-   * Cumulative running totals as of this event, NOT per-batch deltas --
-   * read the latest event's value directly (e.g. for "analysed X / Y"),
-   * never sum `analysed`/`cached`/`failed` across events. Summing them
-   * double-counts every photo already reflected in an earlier `Batch`.
-   */
-  analysed: number;
-  cached: number;
-  failed: number;
-}
-
-export interface DoneEvent {
-  kind: "done";
-  summary: AnalysisSummary;
-}
-
-export type AnalysisEvent = ScannedEvent | BatchEvent | DoneEvent;
+// --- Streaming: `AnalysisEvent` arrives over a `tauri::ipc::Channel`, not
+// Tauri's event system -- events are JSON-string-only and explicitly not
+// designed for high-throughput/low-latency streaming per Tauri's own docs,
+// which a folder of hundreds of photos with thumbnails very much is.
 
 /**
  * Accumulated state built up from a stream of `AnalysisEvent`s over the
@@ -306,9 +172,10 @@ export function applyAnalysisEvent(state: StreamState, event: AnalysisEvent): St
  * defect rather than mere duplication: this copy went straight from
  * sharpness to aesthetic with no capture-quality tie-break, so on any burst
  * where two frames tied on sharpness the screen could show one survivor and
- * the exported book contain another. Reproducing the Rust rule faithfully is
- * not an option from here -- `AnalyzedPhoto` does not carry the
- * `captureQuality` the tie-break reads.
+ * the exported book contain another. Copying the Rust rule more carefully
+ * would only make a second implementation to keep in step; the cull also
+ * filters faces to the frame and resolves clusters first, none of which this
+ * side does.
  *
  * Input order is preserved, which is `finalize_photos`'s path order -- the
  * same order `cull` itself returns.

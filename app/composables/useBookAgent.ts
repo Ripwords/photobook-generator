@@ -1,12 +1,12 @@
 import { createDeepSeek } from "@ai-sdk/deepseek";
 import { useChat } from "@ai-sdk/vue";
-import { invoke } from "@tauri-apps/api/core";
 import { info } from "@tauri-apps/plugin-log";
 import { DirectChatTransport, lastAssistantMessageIsCompleteWithApprovalResponses } from "ai";
 import { createBookAgent, MODEL_ID, savedEdits } from "~/agent/agent";
 import { chatErrorText } from "~/agent/chat";
 import { modelFetch } from "~/agent/fetch";
 import { createJev } from "~/agent/jev";
+import { call } from "~/ipc/commands";
 
 /**
  * The chat with the book agent for one saved project. Messages live only in
@@ -27,7 +27,7 @@ export function useBookAgent(projectId: number, onBookChanged: () => Promise<voi
     fetch: modelFetch("jev"),
     log: (decision) => void info(JSON.stringify({ jev: decision })),
   });
-  const agent = createBookAgent(projectId, { model: deepseek(MODEL_ID), invoke, jev });
+  const agent = createBookAgent(projectId, { model: deepseek(MODEL_ID), invoke: call, jev });
 
   const refreshed = new Set<string>();
   const chat = useChat({

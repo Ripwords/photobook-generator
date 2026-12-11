@@ -24,6 +24,7 @@ use crate::templates::{
 };
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// Every user layout id starts with this, and `Library::load` refuses a
 /// built-in id that does, so the two id spaces cannot collide. No `:` ever
@@ -40,16 +41,18 @@ const FOLD_X: f64 = 0.5;
 
 /// One photo box. `rect` is normalised on the layout's own canvas: the
 /// spread for a spread layout, the page for a page layout.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct LayoutBox {
     pub rect: Rect,
     pub role: Role,
 }
 
 /// What a layout covers.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[ts(export)]
 pub enum LayoutShape {
     /// Both pages of an opening, boxes on the spread canvas (fold at x=0.5).
     Spread { boxes: Vec<LayoutBox> },
@@ -75,8 +78,9 @@ impl LayoutShape {
 }
 
 /// One stored layout.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct CustomLayout {
     pub id: String,
     pub name: String,
@@ -91,8 +95,9 @@ pub struct CustomLayout {
 
 /// Why a layout cannot be used. `slot` is a 0-based box index; messages
 /// count from 1.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[ts(export)]
 pub enum LayoutProblem {
     // --- structural: refused at save, whatever the print size ---
     NoBoxes,
@@ -176,7 +181,8 @@ fn edge_name(edge: BleedEdge) -> &'static str {
 
 /// A problem as the webview receives it: the structured reason and its
 /// readable message side by side, so the UI never re-words a rule.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
 pub struct Problem {
     #[serde(flatten)]
     pub problem: LayoutProblem,
@@ -421,8 +427,9 @@ pub fn shape_of(t: &SpreadTemplate) -> LayoutShape {
 }
 
 /// A built-in template as the Layouts screen lists it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct BuiltinLayout {
     pub id: String,
     pub shape: LayoutShape,
@@ -435,8 +442,9 @@ pub fn builtins(lib: &crate::templates::Library) -> Vec<BuiltinLayout> {
 
 // --- the store ------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[ts(export)]
 pub enum CustomLayoutError {
     NotFound { id: String },
     EmptyName,

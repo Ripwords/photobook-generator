@@ -15,17 +15,19 @@ bun run dev         # the desktop app
 
 ```bash
 bun run test        # frontend tests (Vitest)
-bun run test:rust   # Rust tests (cargo test)
+bun run test:rust   # Rust tests (cargo test, run from src-tauri/)
 bun run test:swift  # Swift sidecar tests (swift test)
+bun run gen:types   # regenerate app/types/generated/ from the Rust wire types
 bun run lint        # oxlint; warnings are failures
-bun run typecheck   # nuxt prepare + vue-tsc, the only step that type checks templates
+bun run typecheck   # nuxt prepare + vue-tsc over app/ (templates too), then the wire fixtures against the generated types
 bun run check:build # nuxt generate, the only step that compiles .vue files
 bun run build       # PhotobookGen.app and the dmg, under src-tauri/target/.../bundle/
 ```
 
 Run `bun run check:build` before committing any change to a `.vue` file: lint and the
 tests never parse a Vue template, so a broken component passes both. CI runs every command
-above except `build` on each push and pull request.
+above except `build` on each push and pull request; for `gen:types` it fails if
+regenerating changed anything.
 
 Contributor notes, conventions and the traps that already caused real bugs are in
 [`CLAUDE.md`](../CLAUDE.md) and [`docs/PROJECT-STATUS.md`](PROJECT-STATUS.md).
@@ -43,8 +45,12 @@ the `bun run dev` / `bun run build` hooks), build the sidecar first:
 
 ```bash
 bun run sidecar
-cargo test --manifest-path src-tauri/Cargo.toml
+cd src-tauri && cargo test
 ```
+
+Run cargo from `src-tauri/`, not with `--manifest-path` from the repo root: cargo only
+reads `src-tauri/.cargo/config.toml` from there, and without it the ts-rs export tests
+write `bigint` declarations to `src-tauri/bindings/`.
 
 Skipping this produces an error like:
 
@@ -53,6 +59,40 @@ resource path `binaries/photobook-engine-aarch64-apple-darwin` doesn't exist
 ```
 
 which points at the missing binary, not at the missing `bun run sidecar` step.
+
+</details>
+
+<details>
+<summary><strong>Types across the Rust/TypeScript boundary (<code>bun run gen:types</code>)</strong></summary>
+
+Every type a command takes or returns, or a `Channel` streams, derives
+[`ts_rs::TS`](https://docs.rs/ts-rs) with `#[ts(export)]`. `bun run gen:types` empties
+`app/types/generated/` and writes one declaration per type, plus an `index.ts`. The
+files are committed, and CI regenerates them and fails on any difference.
+
+- **A new wire type derives `TS`.** Add `TS` to its `#[derive]` and `#[ts(export)]` below
+  it, then run `bun run gen:types`. A type nested inside a `TS` type without it does not
+  compile.
+- **Re-export, don't redeclare.** `app/types/*.ts` re-exports the generated types under
+  the webview's names (`Finding as PreflightFinding`). Never write a TypeScript interface
+  for a Rust type by hand.
+- **Optional fields need `#[ts(optional)]`.** A field with
+  `#[serde(skip_serializing_if = "Option::is_none")]` is absent from the JSON, not
+  `null`. Mark it `#[ts(optional)]`, or the generated type says `T | null` while the
+  webview reads `undefined`.
+- **`into` types need `#[ts(as = "...")]`.** A type serialised through another
+  (`#[serde(into = "String")]`, like `book::cover::Rgb`) has the shape of that type on
+  the wire.
+- **`u64` and `i64` are `number`.** `TS_RS_LARGE_INT` in `src-tauri/.cargo/config.toml`
+  maps them, because serde_json writes plain numbers. That is exact only up to 2^53, the
+  reason `phash` never reaches the webview.
+
+Commands go through `call` in `app/ipc/commands.ts`, never `invoke` (oxlint refuses the
+import elsewhere). Its `Commands` interface names each command's arguments and answer.
+A new command needs an entry there as well as in `generate_handler!`:
+`tests/ipc-commands.test.ts` fails until both lists agree. The entry is written by hand,
+so nothing proves the result type it names is the one Rust returns. The generated types
+and the wire fixtures make a wrong one unlikely, not impossible.
 
 </details>
 

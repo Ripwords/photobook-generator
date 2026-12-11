@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
+use ts_rs::TS;
 
 const ACCOUNT: &str = "pixajoy";
 /// Pixajoy has no login page: `/login` renders its 404. Signed out, My Projects
@@ -22,8 +23,9 @@ const WINDOW: &str = "pixajoy-login";
 /// back to its opener, so popups get windows of their own.
 const POPUP_PREFIX: &str = "pixajoy-login-popup-";
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, rename = "ProviderStatus")]
 pub struct Status {
     pub signed_in: bool,
     pub email: Option<String>,

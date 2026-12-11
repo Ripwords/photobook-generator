@@ -28,274 +28,51 @@
  * `tests/fixtures/wire/book-layout.json` that Rust asserts itself against.
  */
 
-import type { BookOptions } from "./book";
-import type { RefusedLayout } from "./customLayouts";
-import type { PrintSpec } from "./printSpec";
+import type {
+  BookEdit,
+  BookLayout,
+  CoverSide,
+  HistoryStatus,
+  PageGuides,
+  PlacementRef,
+  PreviewChapter,
+  PreviewCover,
+  PreviewCoverPhoto,
+  PreviewCoverSide,
+  PreviewGeometry,
+  PreviewOpening,
+  PreviewPage,
+  PreviewPhoto,
+  PreviewPlacement,
+  Rect as PreviewRect,
+  Rejection,
+  Side as PageSide,
+  SlotCandidate,
+  Step as HistoryStep,
+} from "./generated";
 
-/** Mirrors `geometry::Rect`, which serialises its fields unrenamed. */
-export interface PreviewRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-/** Mirrors `geometry::Side`, which serialises lowercase. */
-export type PageSide = "left" | "right";
-
-/** Mirrors `preview::PreviewPhoto`. */
-export interface PreviewPhoto {
-  path: string;
-  hash: string;
-  /** Oriented pixel dimensions -- the frame `crop` is normalised against. */
-  width: number;
-  height: number;
-  /**
-   * The sidecar's 400px contact-sheet JPEG, or `null` when writing it failed.
-   * `null` renders as an empty box, never as a missing placement.
-   */
-  thumbnailPath: string | null;
-  /** The analysis's quality percentile, 0-100. */
-  aestheticPct: number;
-  /** Capture time in Unix seconds, or `null` when the photo carries none. */
-  capturedAt: number | null;
-}
-
-/** Mirrors `preview::PreviewPlacement`. */
-export interface PreviewPlacement {
-  /** Indexes `BookLayout.photos`, NOT the position of this placement. */
-  photoIndex: number;
-  /** Page-normalised destination rect. */
-  slotRect: PreviewRect;
-  /** Crop window in the photo's own oriented, normalised frame. */
-  crop: PreviewRect;
-  z: number;
-  /**
-   * The basename the exporter writes this placement under, extensionless, so
-   * something odd on screen can be traced to the file it produced and checked
-   * against `manifest.json`. Built by `export::output_filename` in Rust --
-   * never re-derived here, or the preview would name files the exporter does
-   * not write. `null` only when the photo index is out of range.
-   */
-  filename: string | null;
-}
-
-/** Mirrors `preview::PreviewPage`. */
-export interface PreviewPage {
-  number: number;
-  side: PageSide;
-  templateId: string;
-  /** True when this page prints with nothing on it -- see `preview.rs`. */
-  blank: boolean;
-  placements: PreviewPlacement[];
-}
-
-/**
- * Mirrors `preview::PageGuides`: one page's three guide rects, page-normalised
- * and finished. `safe` is a strict subset of `trim` on every edge but the
- * fold; `gutter` is a full-height strip AGAINST the fold, overlapping both.
- */
-export interface PageGuides {
-  trim: PreviewRect;
-  safe: PreviewRect;
-  gutter: PreviewRect;
-}
-
-/**
- * Mirrors `preview::PreviewGeometry`: the guides one book's spec implies,
- * one set per side, ready to position.
- *
- * Derived, never authored -- the editable measurements are `BookLayout.spec`.
- * Indexed by `PageSide`, so a page reads `geometry[side].trim` and never has
- * to know which of its edges is the fold. That asymmetry lives in Rust alone.
- */
-export interface PreviewGeometry {
-  pageWIn: number;
-  pageHIn: number;
-  left: PageGuides;
-  right: PageGuides;
-}
-
-/** Mirrors `preview::BookLayout`, returned by the `book_layout` command. */
-export interface BookLayout {
-  projectId: number;
-  seed: number;
-  pageCount: number;
-  placedPhotos: number;
-  droppedPhotos: number;
-  /**
-   * The book's own print geometry, in the inches the user typed. This is what
-   * the Print size panel edits and hands back to `setPrintSpec`; `geometry`
-   * below is what the preview draws, derived from it in Rust.
-   */
-  spec: PrintSpec;
-  /** The book's own options, carried into its draft by "Edit photos" like `spec`. */
-  options: BookOptions;
-  geometry: PreviewGeometry;
-  /** Every analysed photo, in the order `photoIndex` indexes. */
-  photos: PreviewPhoto[];
-  pages: PreviewPage[];
-  /** One entry per opening, in `toSpreads` order -- see `openingFor`. */
-  openings: PreviewOpening[];
-  cover: PreviewCover;
-  /** The book's chapters in order and the pages each covers. */
-  chapters: PreviewChapter[];
-  /**
-   * Slot rects, page-normalised and page by page, for every template id the
-   * layout menu can name: two pages for a spread, one for a single page's
-   * `<id>:<side>` half. Refused user layouts are included so the menu can
-   * draw them dimmed. Ids the library no longer has are missing.
-   */
-  sketches: Record<string, PreviewRect[][]>;
-  /** The user's name for every user layout id in `sketches` -- see `layoutLabel`. */
-  layoutNames: Record<string, string>;
-}
-
-/**
- * Mirrors `preview::PreviewChapter`. Pages are page NUMBERS, as everywhere
- * else in the webview.
- */
-export interface PreviewChapter {
-  number: number;
-  events: number[];
-  firstPage: number;
-  lastPage: number;
-  /** Wall-clock capture range, Unix seconds. */
-  start: number | null;
-  end: number | null;
-}
-
-/**
- * Mirrors `preview::PreviewCover`. `aspect` and each `visible` rect come from
- * the book's spec in Rust, like the page guides, and are never re-derived here.
- */
-export interface PreviewCover {
-  /** Panel width over height in inches: the shape a cover crop is cut to. */
-  aspect: number;
-  /** Lowercase `#rrggbb`. */
-  spine: string;
-  front: PreviewCoverSide;
-  back: PreviewCoverSide;
-}
-
-/** Mirrors `preview::PreviewCoverSide`. */
-export interface PreviewCoverSide {
-  /** Panel-normalised: the finished board. The rest of the panel is wrap, which folds under. */
-  board: PreviewRect;
-  /** Panel-normalised: what shows on the finished board, less the safe margin. */
-  visible: PreviewRect;
-  photo: PreviewCoverPhoto | null;
-}
-
-/** Mirrors `preview::PreviewCoverPhoto`. */
-export interface PreviewCoverPhoto {
-  /** Indexes `BookLayout.photos`. */
-  photoIndex: number;
-  crop: PreviewRect;
-  /** Built by `export::cover_filename`; `null` only when the index is out of range. */
-  filename: string | null;
-}
-
-/**
- * Mirrors `preview::PreviewOpening`: what the user has said about one
- * opening and what the engine could still offer it. An opening is what the
- * reader sees with the book open -- page 1 alone, then each pair of facing
- * pages, then the last page alone -- and it is numbered the way `toSpreads`
- * orders them, so `openings[i]` describes `toSpreads(pages)[i]`.
- */
-export interface PreviewOpening {
-  index: number;
-  /** Skipped by "shuffle"; refuses every other edit until unlocked. */
-  locked: boolean;
-  /** Templates the user has rejected here; never offered again. */
-  rejected: string[];
-  /**
-   * Templates that could replace the current one. Empty when the opening
-   * holds nothing, or when every template for this many photos has been
-   * shown or rejected -- which is also when "regenerate" has nothing to do.
-   */
-  alternatives: string[];
-  /**
-   * Whether Regenerate and Reject have a layout to pick. False while
-   * `alternatives` holds only user layouts with "Use in auto layout" off,
-   * which the menu still offers.
-   */
-  regenerable: boolean;
-  /**
-   * User layouts with this opening's photo count (and, for a single page,
-   * its side) that this book's print size cannot print. The menu shows them
-   * dimmed with each problem's `message`; `setTemplate` refuses them.
-   */
-  refused: RefusedLayout[];
-}
-
-/** Mirrors `edit::PlacementRef`: a slot named by printed page number and z. */
-export interface PlacementRef {
-  page: number;
-  z: number;
-}
-
-/**
- * Mirrors `edit::BookEdit`, the one argument of the `edit_book` command.
- * `kind` is the serde tag; every field name is the camelCase Rust accepts,
- * pinned by `tests/fixtures/wire/book-edits.json` on both sides.
- */
-export type BookEdit =
-  | { kind: "regenerate"; opening: number }
-  | { kind: "rejectTemplate"; opening: number }
-  | { kind: "setTemplate"; opening: number; templateId: string }
-  | { kind: "setLocked"; opening: number; locked: boolean }
-  | { kind: "shuffle" }
-  | { kind: "swapPhotos"; a: PlacementRef; b: PlacementRef }
-  | { kind: "setCrop"; placement: PlacementRef; x: number; y: number; w: number }
-  | { kind: "setSlot"; placement: PlacementRef; rect: PreviewRect }
-  | { kind: "replacePhoto"; placement: PlacementRef; photo: number }
-  /**
-   * Print this book at a different size. Rust re-cuts every crop and keeps
-   * the layout; see `book::reprint`. Unlike every other edit here it is never
-   * refused, so the caller shows the findings from `check_print_spec` BEFORE
-   * sending it, not a rejection afterwards.
-   *
-   * Deliberately absent from `app/agent/tools.ts`: the chat agent edits
-   * layouts, it does not get to change what book the user is buying.
-   */
-  | { kind: "setPrintSpec"; spec: PrintSpec }
-  /** Put any analysed photo on one side of the cover, or clear it with `null`. */
-  | { kind: "setCoverPhoto"; side: CoverSide; photo: number | null }
-  /** A hand crop on the cover; Rust derives the height from the cover panel. */
-  | { kind: "setCoverCrop"; side: CoverSide; x: number; y: number; w: number }
-  /** The plain spine colour, `#rrggbb`. */
-  | { kind: "setSpineColour"; rgb: string }
-  /**
-   * Put a left-out photo on this opening, which is laid out again on the
-   * best layout for one more photo. How a blank page gets filled.
-   */
-  | { kind: "addPhoto"; opening: number; photo: number }
-  /**
-   * Take the photo in slot `from` off its page and put it on opening
-   * `opening`: the target is laid out again for one more photo, the source
-   * for one fewer, and a source left with none prints blank. The page count
-   * never changes. Refused, with nothing changed, if either opening is
-   * locked, the target is the photo's own opening, or either side has no
-   * layout for its new count. Withheld from the chat agent, like `addPhoto`.
-   */
-  | { kind: "movePhoto"; from: PlacementRef; opening: number };
-
-/** Mirrors `geometry::CoverSide`. */
-export type CoverSide = "front" | "back";
-
-/**
- * Mirrors `book::history::HistoryStatus`: the edit each control would move
- * over, or `null` for that end of the timeline. Rust holds the timeline
- * itself -- see `book::history` for why a layout could not.
- */
-export interface HistoryStatus {
-  undo: string | null;
-  redo: string | null;
-}
-
-/** Mirrors `book::history::Step`, the one argument of `step_book`. */
-export type HistoryStep = "undo" | "redo";
+export type {
+  BookEdit,
+  BookLayout,
+  CoverSide,
+  HistoryStatus,
+  HistoryStep,
+  PageGuides,
+  PageSide,
+  PlacementRef,
+  PreviewChapter,
+  PreviewCover,
+  PreviewCoverPhoto,
+  PreviewCoverSide,
+  PreviewGeometry,
+  PreviewOpening,
+  PreviewPage,
+  PreviewPhoto,
+  PreviewPlacement,
+  PreviewRect,
+  Rejection,
+  SlotCandidate,
+};
 
 /**
  * Whether Undo or Redo can run right now.
@@ -314,15 +91,6 @@ export function canStep(step: HistoryStep, status: HistoryStatus, busy: boolean)
 export function stepLabel(step: HistoryStep, status: HistoryStatus): string {
   const named = status[step];
   return named ? `${step === "undo" ? "Undo" : "Redo"} ${named}` : `Nothing to ${step}`;
-}
-
-/** Mirrors `score::Rejection`: the hard constraints an edit can break. */
-export type Rejection = "faceClipped" | "faceInGutter" | "faceInSafeMargin" | "tooLowResolution";
-
-/** Mirrors `edit::SlotCandidate`: how one photo would sit in one slot. */
-export interface SlotCandidate {
-  crop: PreviewRect;
-  refused: Rejection | null;
 }
 
 /**

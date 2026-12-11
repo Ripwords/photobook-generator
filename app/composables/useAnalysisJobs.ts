@@ -1,4 +1,5 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 import { open } from "@tauri-apps/plugin-dialog";
 // Imported explicitly rather than left to Nuxt's auto-imports so this file
 // runs under plain vitest -- see `tests/jobs.test.ts`.
@@ -15,7 +16,6 @@ import {
   initialStreamState,
   TIERS,
   type AnalysisEvent,
-  type AnalysisSummary,
   type EventTiers,
   type PhotoOverrides,
   type StreamState,
@@ -224,7 +224,7 @@ export async function pickFolders(): Promise<string[]> {
  */
 function forgetRun(runId: number) {
   if (runId === 0) return;
-  invoke("forget_run", { runId }).catch((error: unknown) => {
+  call("forget_run", { runId }).catch((error: unknown) => {
     console.warn(`could not forget analysis run ${runId}`, error);
   });
 }
@@ -266,7 +266,7 @@ export function createAnalysisJobs() {
       // The return value, not the `Done` event, is the authoritative summary:
       // Rust swallows a failed send, and a large `Done` can land after this
       // resolves. The reducer's `done` case is idempotent for that reason.
-      const summary = await invoke<AnalysisSummary>("analyze_folders", {
+      const summary = await call("analyze_folders", {
         folders: [...job.folders],
         onEvent,
       });
@@ -411,9 +411,9 @@ export function createAnalysisJobs() {
   /** Writes go one after another, so a later save cannot land before an earlier one. */
   let writes: Promise<unknown> = Promise.resolve();
 
-  function write(command: string, args: Record<string, unknown>) {
+  function write(command: string, request: () => Promise<null>) {
     writes = writes
-      .then(() => invoke(command, args))
+      .then(request)
       .catch((error: unknown) => console.warn(`${command} failed`, error));
   }
 
@@ -421,10 +421,10 @@ export function createAnalysisJobs() {
   function syncSaved() {
     const current = new Map(jobs.value.map((job) => [job.id, JSON.stringify(savedDraft(job))]));
     for (const [id, json] of current) {
-      if (saved.get(id) !== json) write("save_draft", { id, json });
+      if (saved.get(id) !== json) write("save_draft", () => call("save_draft", { id, json }));
     }
     for (const id of saved.keys()) {
-      if (!current.has(id)) write("delete_draft", { id });
+      if (!current.has(id)) write("delete_draft", () => call("delete_draft", { id }));
     }
     saved.clear();
     for (const [id, json] of current) saved.set(id, json);
@@ -448,7 +448,7 @@ export function createAnalysisJobs() {
   async function loadDrafts() {
     let rows: string[] = [];
     try {
-      rows = await invoke<string[]>("list_drafts");
+      rows = await call("list_drafts");
     } catch (error) {
       console.warn("could not load saved drafts", error);
     }

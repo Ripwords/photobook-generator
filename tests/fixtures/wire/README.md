@@ -1,14 +1,15 @@
 # Wire fixtures: the Rust <-> TypeScript boundary, pinned from both sides
 
-There is no shared schema across this boundary. `AnalysisSummary.photos` is
-`Vec<serde_json::Value>` on the Rust side, and every command's return type is
-hand-mirrored by an interface in `app/types/`. A field renamed on one side and
-not the other is a silent `undefined` at runtime, not a build error --
-`docs/PROJECT-STATUS.md` names this as a known debt.
+Every type that crosses this boundary is generated: Rust derives `ts_rs::TS`,
+`bun run gen:types` writes `app/types/generated/`, and `app/types/` re-exports
+it (see `docs/development.md`). That fixes each field's name and type. It
+cannot fix a value: a length in the wrong unit, a float rounded before it is
+sent, a list sorted differently, a message worded differently.
+A type also cannot show that `app/ipc/commands.ts` maps a command to the type
+Rust really returns.
 
-Every JSON file in this directory is that missing schema, in the only form
-both languages can read: **a literal committed fixture that each side asserts
-against independently.**
+The JSON files here pin values, in the only form both languages can read:
+**a literal committed fixture that each side asserts against independently.**
 
 - **Rust** (`src-tauri/src/commands.rs`, the `wire fixtures` test section)
   builds the real struct, `serde_json::to_value`s it, and asserts it equals
@@ -18,6 +19,10 @@ against independently.**
   through the actual functions `app/components/GenerateBook.vue` calls, then
   asserts real derived values. Reading a key the fixture does not have yields
   `undefined`, and those assertions fail.
+- **The typecheck** (`tests/types/wire-fixtures.ts`, compiled by
+  `bun run typecheck`) checks each fixture against its generated type. A JSON
+  import widens every string, so this checks every key and every value's JSON
+  type, but not a variant's tag; see that file.
 
 The pairing is what makes this work. A Rust-to-Rust round-trip cannot catch a
 rename, because both sides of it move together; neither can a TypeScript test
@@ -27,8 +32,9 @@ match then breaks the other. This mirrors how `protocol.rs` pins the Swift
 wire format, and how `hash_matches_the_literal_pinned_against_swifts_content_hash`
 pins one literal hash string from both Rust and Swift.
 
-**If you change a wire type, change the fixture in the same commit -- and
-expect the other language's suite to tell you what else has to move.**
+**If you change a wire type, run `bun run gen:types` and change the fixture in
+the same commit -- and expect the other language's suite to tell you what else
+has to move.**
 
 ## Two exceptions worth knowing about
 

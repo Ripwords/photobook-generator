@@ -3,18 +3,12 @@
  * length, generating and saving one, exporting it, and listing what has been
  * saved.
  *
- * Every interface here mirrors a `#[serde(rename_all = "camelCase")]` struct
- * in `src-tauri/src/commands.rs`, and NOTHING checks that they agree: there
- * is no generated schema across this boundary, so a field renamed on one side
- * and not the other is a silent `undefined` at runtime rather than a build
- * error (`docs/PROJECT-STATUS.md` lists this as known debt).
- *
- * What holds the two sides together is `tests/fixtures/wire/`: Rust asserts
- * its real serialised structs equal those files exactly, and
- * `tests/book.test.ts` feeds the same files through the functions below. A
- * rename on either side fails one of the two suites against a fixture that
- * did not move; "fixing" the fixture then fails the other. See that
- * directory's README.
+ * The command types are generated from the Rust structs
+ * (`bun run gen:types`, see `app/types/generated/`) and re-exported here under
+ * the names the webview uses. The generated types fix each field's name and
+ * shape; `tests/fixtures/wire/` still pins real values from both sides, and
+ * `tests/book.test.ts` feeds those files through the functions below. See
+ * that directory's README.
  *
  * The pure functions live here rather than inside `GenerateBook.vue` for the
  * same reason `applyAnalysisEvent` lives in `features.ts`: a component's
@@ -22,29 +16,50 @@
  * encodes a decision worth pinning.
  */
 
-import type { EventTiers, PhotoOverrides, Tier } from "~/types/features";
-import type { PreviewPhoto } from "~/types/preview";
+import type { Tier } from "~/types/features";
+import type {
+  BookOptions,
+  BookRecommendation,
+  EventRow,
+  ExportEvent,
+  ExportFailure,
+  ExportResult,
+  ExportSummary,
+  Finding as PreflightFinding,
+  FolderCheck,
+  GeneratedBook,
+  ImportedPhoto,
+  PageOption,
+  PlaceChapters,
+  ProjectDetail,
+  ProjectListItem,
+  Reason as TierReason,
+  Severity as FindingSeverity,
+  TierCounts,
+  TierOverflow,
+} from "~/types/generated";
 
-/**
- * Mirrors `book::pace::BookOptions`: the draft screen's settings for one
- * book. `DEFAULT_BOOK_OPTIONS` is the book the app always built.
- */
-export interface BookOptions {
-  /** Chapters split where the photos move between towns, not only at a gap in time. */
-  places: boolean;
-  /** The fewest photos a Featured event places. Rust accepts 2..=12. */
-  featuredFloor: number;
-  /** The most photos a Brief event places. Rust accepts 1..=3. */
-  briefCap: number;
-}
-
-/** Mirrors `book::chapter::PlaceChapters`: what "Split chapters by place" would do to a draft. */
-export interface PlaceChapters {
-  /** How many photos carry a usable location. With none, the option can do nothing. */
-  located: number;
-  /** Each photo's place chapter by path, numbered chronologically like `eventCluster`. */
-  chapters: Record<string, number>;
-}
+export type {
+  BookOptions,
+  BookRecommendation,
+  EventRow,
+  ExportEvent,
+  ExportFailure,
+  ExportResult,
+  ExportSummary,
+  FindingSeverity,
+  FolderCheck,
+  GeneratedBook,
+  ImportedPhoto,
+  PageOption,
+  PlaceChapters,
+  PreflightFinding,
+  ProjectDetail,
+  ProjectListItem,
+  TierCounts,
+  TierOverflow,
+  TierReason,
+};
 
 /** What `place_names` answers: a town name by place chapter id, for the chapters that have one. */
 export type PlaceNames = Readonly<Record<number, string>>;
@@ -57,104 +72,6 @@ export const DEFAULT_BOOK_OPTIONS: Readonly<BookOptions> = Object.freeze({
   featuredFloor: 6,
   briefCap: 2,
 });
-
-/** Mirrors `book::preflight::Severity`, which serialises lowercase. */
-export type FindingSeverity = "block" | "warn";
-
-/** Mirrors `book::preflight::Finding`. */
-export interface PreflightFinding {
-  severity: FindingSeverity;
-  /** 0 for a whole-book finding (e.g. free disk space) that names no page. */
-  page: number;
-  photoPath: string;
-  message: string;
-}
-
-/**
- * Mirrors `book::events::Reason`: why `recommend`'s per-event plan landed on
- * the tier it did. Internally tagged (`kind`) to match Rust's
- * `#[serde(tag = "kind", rename_all = "camelCase")]`.
- */
-export type TierReason =
-  | { kind: "utility"; share: number }
-  | { kind: "nothingKept" }
-  | { kind: "undated" }
-  | { kind: "ranked"; rank: number; of: number }
-  | { kind: "standout" }
-  | { kind: "outOfRoom"; rank: number; of: number }
-  | { kind: "similarTo"; event: number }
-  | { kind: "demoted" }
-  | { kind: "filled" };
-
-/**
- * Mirrors `commands::EventRow`: one event's plan (Rust's `book::events::EventPlan`,
- * `#[serde(flatten)]`ed) plus how many of its photos this length actually
- * selected.
- */
-export interface EventRow {
-  event: number;
-  /** Effective: the user's choice, else the suggestion, after budgeting. */
-  tier: Tier;
-  suggested: Tier;
-  /** True when this is the user's own choice, not the engine's suggestion. */
-  chosen: boolean;
-  reason: TierReason;
-  merit: number;
-  moments: number;
-  kept: number;
-  photos: number;
-  selected: number;
-}
-
-/** Mirrors `commands::TierCounts`: how many events at a length landed on each tier. */
-export interface TierCounts {
-  featured: number;
-  normal: number;
-  brief: number;
-  skipped: number;
-}
-
-/** Mirrors `book::events::TierOverflow`: the book cannot fit the floors it owes. */
-export interface TierOverflow {
-  needed: number;
-  capacity: number;
-}
-
-/** One page length the user can choose, and what choosing it costs. */
-export interface PageOption {
-  pages: number;
-  capacityPhotos: number;
-  droppedPhotos: number;
-  /**
-   * How many photos the user explicitly marked "include" that this length
-   * cannot hold. Non-zero means this length cannot be generated at all --
-   * the engine refuses rather than choosing which of the user's own picks to
-   * discard (Rust's `book::pack::IncludeOverflow`).
-   */
-  includedOverCapacity: number;
-  /** Every event's plan at this length, sorted by event id. */
-  events: EventRow[];
-  eventsByTier: TierCounts;
-  /** The photos this length would actually place, before layout ever runs. */
-  selectedPaths: string[];
-  /**
-   * Set when the user's own tier floors (or Includes) could not fit this
-   * length even after every suggested event was demoted as far as possible.
-   * Generating anyway still succeeds: every event the user has not skipped
-   * is cut to at least one photo (never below its Includes) and Rust's floor
-   * check is skipped.
-   */
-  tierOverflow: TierOverflow | null;
-}
-
-export interface BookRecommendation {
-  /** Survivors of culling, not the raw analysed count. */
-  keeperCount: number;
-  /** How many of the analysed photos the user explicitly marked "include". */
-  includedCount: number;
-  recommendedPages: number;
-  options: PageOption[];
-}
 
 /** Display label for each tier -- shared by the tier control and the events panel. */
 export const TIER_LABELS: Record<Tier, string> = {
@@ -238,38 +155,6 @@ export function tierTooltipText(row: EventRow, title: (event: number) => string)
   return `You chose ${TIER_LABELS[row.tier]}. Suggested: ${TIER_LABELS[row.suggested]} (${tierReasonText(row.reason, title)})`;
 }
 
-export interface GeneratedBook {
-  projectId: number;
-  pageCount: number;
-  placedPhotos: number;
-  droppedPhotos: number;
-  seed: number;
-}
-
-export interface ExportFailure {
-  filename: string;
-  message: string;
-}
-
-export interface ExportResult {
-  /** True when pre-flight found a Block and nothing at all was written. */
-  blocked: boolean;
-  outputDir: string;
-  blocking: PreflightFinding[];
-  warnings: PreflightFinding[];
-  written: string[];
-  failures: ExportFailure[];
-  manifestPath: string | null;
-  /**
-   * Why `manifest.json` could not be written, when it could not be. A
-   * manifest failure never fails the export -- every file is already on disk
-   * by then -- so this is reported beside a result that still names every
-   * path written.
-   */
-  manifestError: string | null;
-  format: string;
-}
-
 /**
  * What actually happened, as one value the UI can branch on.
  *
@@ -288,58 +173,6 @@ export function exportOutcome(result: ExportResult): ExportOutcome {
   // are there, but the record of what went where is not.
   if (result.failures.length > 0 || result.manifestError !== null) return "partial";
   return "written";
-}
-
-export interface ExportSummary {
-  at: number;
-  outputDir: string;
-  format: string;
-  fileCount: number;
-}
-
-export interface ProjectListItem {
-  id: number;
-  name: string;
-  /** The first folder; the list's one-line label. */
-  sourceFolder: string;
-  /** Every folder the book was analysed from, first one first. */
-  sourceFolders: string[];
-  pageCount: number;
-  photoCount: number;
-  createdAt: number;
-  updatedAt: number;
-  /** Starred by the user; the sidebar lists these on their own. */
-  favourite: boolean;
-  lastExport: ExportSummary | null;
-  /** Up to four thumbnail paths for the card cover, first placed photo first. */
-  coverThumbnails: string[];
-}
-
-export interface ProjectDetail {
-  id: number;
-  name: string;
-  sourceFolder: string;
-  /** Every folder the book was analysed from -- what "edit the selection" re-analyses. */
-  sourceFolders: string[];
-  createdAt: number;
-  updatedAt: number;
-  pageCount: number;
-  photoCount: number;
-  droppedPhotos: number;
-  seed: number;
-  /**
-   * The include/exclude decisions this book was generated with. Restored on
-   * reopen so a saved project does not quietly revert every one of them to
-   * "auto" -- which would look entirely correct while being wrong.
-   */
-  overrides: PhotoOverrides;
-  /**
-   * The event tier choices this book was generated with. Restored on reopen
-   * so a saved project does not quietly revert every one of them to the
-   * engine's own suggestion.
-   */
-  tiers: EventTiers;
-  exports: ExportSummary[];
 }
 
 /**
@@ -361,46 +194,6 @@ export const IMPORTABLE = [
   "raf",
   "orf",
 ] as const;
-
-/** Mirrors Rust's `ImportedPhoto`: where a hand-picked photo landed. */
-export interface ImportedPhoto {
-  /** Its index into `BookLayout.photos`, ready for a replace or cover edit. */
-  photoIndex: number;
-  /** The book already held this exact file, so nothing was appended. */
-  alreadyKnown: boolean;
-  /**
-   * The photo itself, because the dialog cannot look it up.
-   *
-   * It is holding the `BookLayout` it was opened with, whose `photos` stop one
-   * short of `photoIndex`, and nothing re-fetches it before the tiles are
-   * drawn. See `withImportedPhotos`.
-   */
-  photo: PreviewPhoto;
-}
-
-/**
- * Mirrors Rust's `FolderCheck`: what a saved book's source folders hold that
- * the book itself does not. Opening a book resolves its photos from content
- * hashes and never walks the disk, so this is the only thing that notices a
- * photo added to the folder afterwards.
- */
-export interface FolderCheck {
-  newPhotos: number;
-  /**
-   * Photos in the folders that analysis has already tried and given up on,
-   * counted apart from `newPhotos` rather than inside it. Re-running analysis
-   * reaches the same verdict, so counting them as new made the notice
-   * permanent: Edit photos ran and the identical count came straight back.
-   * The mark is keyed by content, so editing or replacing the file clears it
-   * and the photo is new again.
-   */
-  unanalysable: number;
-  /**
-   * A folder could not be read -- a root, or one nested below it -- so both
-   * counts cover only what the walk reached.
-   */
-  unreadable: boolean;
-}
 
 /**
  * The folder check as something to show, or `null` for nothing worth saying.
@@ -435,21 +228,6 @@ export function folderNotice(
     description: `${floor}Edit photos analyses them and brings them into the book. A photo the book has never seen is new Vision work, so that run is not instant.${gaveUp}`,
   };
 }
-
-/** Mirrors Rust's `ExportEvent`, streamed over a `tauri::ipc::Channel`. */
-export interface ExportStartedEvent {
-  kind: "started";
-  total: number;
-}
-
-export interface ExportProgressEvent {
-  kind: "progress";
-  /** Cumulative as of this event, never a delta. */
-  completed: number;
-  total: number;
-}
-
-export type ExportEvent = ExportStartedEvent | ExportProgressEvent;
 
 export interface ExportProgress {
   running: boolean;

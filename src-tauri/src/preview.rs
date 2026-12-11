@@ -35,6 +35,7 @@ use crate::geometry::{CoverSide, Rect, Side};
 use crate::print_spec::PrintSpec;
 use serde::Serialize;
 use std::collections::BTreeMap;
+use ts_rs::TS;
 
 /// One photo of the set the book was assembled against, in the SAME ORDER as
 /// that slice -- so `PreviewPlacement::photo_index` indexes straight into
@@ -45,8 +46,9 @@ use std::collections::BTreeMap;
 /// unplaced ones would renumber every index and change which photo each
 /// placement points at; it is also what makes "which photos were left out"
 /// answerable at all.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct PreviewPhoto {
     pub path: String,
     pub hash: String,
@@ -69,8 +71,9 @@ pub struct PreviewPhoto {
 /// prints. Mirrors `pace::Placement` field for field, but serialised
 /// camelCase for the webview -- `Placement` itself serialises snake_case
 /// into `book_json`, and changing that would break every saved project.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct PreviewPlacement {
     pub photo_index: usize,
     /// Page-normalised destination rect.
@@ -97,8 +100,9 @@ pub struct PreviewPlacement {
     pub filename: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct PreviewPage {
     pub number: u32,
     pub side: Side,
@@ -122,7 +126,8 @@ pub struct PreviewPage {
 /// gutter band sits AGAINST that edge. Which edge is the fold depends on the
 /// side. That asymmetry used to be restated in TypeScript, three times, in
 /// terms of five scalar insets; shipping the finished rects deletes it.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
+#[ts(export)]
 pub struct PageGuides {
     /// What survives the guillotine.
     pub trim: Rect,
@@ -141,8 +146,9 @@ pub struct PageGuides {
 /// wire, which is what `preview_geometry_is_read_from_the_spec_it_is_given`
 /// pins. The page's inch extent rides along because the webview sizes its
 /// page box by that aspect and has nowhere else to learn it.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct PreviewGeometry {
     pub page_w_in: f64,
     pub page_h_in: f64,
@@ -152,8 +158,9 @@ pub struct PreviewGeometry {
 
 /// The editable state of one opening, numbered as `toSpreads` draws them:
 /// `0` is page 1, then each spread, then the last page. See `book::edit`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct PreviewOpening {
     pub index: usize,
     pub locked: bool,
@@ -176,8 +183,9 @@ pub struct PreviewOpening {
     pub refused: Vec<crate::templates::RefusedLayout>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct BookLayout {
     pub project_id: i64,
     pub seed: u64,
@@ -225,8 +233,9 @@ pub struct BookLayout {
 /// One chapter as the editor shows it. Pages are PAGE NUMBERS here, not the
 /// indices into `Book::pages` that `chapter_pages::Chapter` carries, because the
 /// webview addresses pages by number everywhere else.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct PreviewChapter {
     pub number: usize,
     pub events: Vec<u32>,
@@ -254,8 +263,9 @@ fn preview_chapter(book: &Book, c: &Chapter) -> PreviewChapter {
 /// `aspect` and each side's `visible` rect come from the book's own spec for
 /// the same reason the page guides do. The panel is not a page: its wrap
 /// folds under the board, and the webview has no other way to learn where.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct PreviewCover {
     /// Panel width over height, in inches: the shape a cover crop is cut to.
     pub aspect: f64,
@@ -264,8 +274,9 @@ pub struct PreviewCover {
     pub back: PreviewCoverSide,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct PreviewCoverSide {
     /// Panel-normalised: the finished board. Everything outside it is wrap,
     /// which folds under and never shows.
@@ -278,8 +289,9 @@ pub struct PreviewCoverSide {
 
 /// Shaped like `PreviewPlacement` less the slot, which on a cover is always
 /// the whole panel.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct PreviewCoverPhoto {
     pub photo_index: usize,
     pub crop: Rect,

@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 import { ref, watch, type Ref } from "vue";
 import type { PlaceNames } from "~/types/book";
 
@@ -18,7 +18,7 @@ export function usePlaceNames(runId: Readonly<Ref<number>>, places: Readonly<Ref
       names.value = {};
       if (!on || run === 0) return;
       try {
-        const next = await invoke<PlaceNames>("place_names", { runId: run });
+        const next = await call("place_names", { runId: run });
         if (runId.value === run && places.value) names.value = next;
       } catch (e) {
         console.warn("could not name the place chapters", e);

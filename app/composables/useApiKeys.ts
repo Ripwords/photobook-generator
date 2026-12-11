@@ -1,8 +1,8 @@
-import { invoke } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 import type { ModelProvider } from "~/agent/fetch";
+import type { KeyStatus } from "~/types/generated";
 
-/** Mirrors `agent::keys::KeyStatus`: whether each provider has a usable key. */
-export type KeyStatus = Record<ModelProvider, boolean>;
+export type { KeyStatus };
 
 /**
  * Which API keys are set, and saving or clearing them. The keys themselves
@@ -23,7 +23,7 @@ export function useApiKeys() {
     } catch (e) {
       error.value = e instanceof Error ? e.message : String(e);
     }
-    status.value = await invoke<KeyStatus>("api_key_status").catch(() => status.value);
+    status.value = await call("api_key_status").catch(() => status.value);
   }
 
   return {
@@ -31,7 +31,7 @@ export function useApiKeys() {
     error,
     refresh: () => run(async () => {}),
     save: (provider: ModelProvider, key: string) =>
-      run(() => invoke("set_api_key", { provider, key: key.trim() })),
-    clear: (provider: ModelProvider) => run(() => invoke("clear_api_key", { provider })),
+      run(() => call("set_api_key", { provider, key: key.trim() })),
+    clear: (provider: ModelProvider) => run(() => call("clear_api_key", { provider })),
   };
 }

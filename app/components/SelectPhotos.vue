@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { invoke } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 import {
   eventRowNote,
   folderListLabel,
@@ -124,7 +124,7 @@ watch(
     placeChapters.value = null;
     if (run === 0) return;
     try {
-      const next = await invoke<PlaceChapters>("place_chapters", { runId: run });
+      const next = await call("place_chapters", { runId: run });
       if (runId.value === run) placeChapters.value = next;
     } catch (e) {
       console.warn("could not read the place chapters", e);

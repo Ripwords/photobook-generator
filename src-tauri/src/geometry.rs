@@ -18,6 +18,7 @@
 
 use crate::print_spec::PrintSpec;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// The fold, normalised on the spread canvas. The one measurement that is
 /// genuinely page-size independent: two equal pages put the fold in the
@@ -25,7 +26,8 @@ use serde::{Deserialize, Serialize};
 /// valid under any spec.
 const FOLD_X: f64 = 0.5;
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub struct Rect {
     pub x: f64,
     pub y: f64,
@@ -83,8 +85,9 @@ impl Rect {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(export)]
 pub enum Side {
     Left,
     Right,
@@ -95,15 +98,17 @@ pub enum Side {
 /// Not a `Side`: the front panel's spine is on its LEFT, like a right-hand
 /// page's fold, and reusing `Side::Right` for "front" would make every call
 /// site read backwards.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(export)]
 pub enum CoverSide {
     Front,
     Back,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(export)]
 pub enum BleedEdge {
     Left,
     Right,

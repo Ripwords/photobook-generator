@@ -104,10 +104,7 @@ fn main() {
     // to isolate this exact guarantee) both exist to cover.
     let fixture_dir_prefix = fixture_dir.to_string_lossy().into_owned();
     for photo in &second.photos {
-        let path = photo
-            .get("path")
-            .and_then(|p| p.as_str())
-            .expect("every ok photo record must have a path");
+        let path = &photo.path;
         assert!(
             path.starts_with(&fixture_dir_prefix),
             "cached photo path {path} does not point into the current fixture_dir {fixture_dir_prefix} \

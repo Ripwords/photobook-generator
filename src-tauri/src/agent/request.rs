@@ -10,13 +10,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::ipc::Channel;
 use tokio::sync::watch;
+use ts_rs::TS;
 
 /// Streamed over the request's channel. Once `run` accepts a request, the
 /// channel carries at most one `Head`, then `Chunk`s, then exactly one of
 /// `End`, `Failed` or `Cancelled`. `Failed` can arrive without a `Head` when
 /// the connection never produced a response.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase", tag = "kind")]
+#[ts(export)]
 pub enum ModelEvent {
     /// `headers` is `[name, value]` pairs in arrival order, repeats kept, so
     /// the webview can pass it straight to `new Headers(...)`.
@@ -37,8 +39,9 @@ pub enum ModelEvent {
 }
 
 /// Why `model_request` rejected a request before connecting to anything.
-#[derive(Debug, PartialEq, Eq, Serialize, thiserror::Error)]
+#[derive(Debug, PartialEq, Eq, Serialize, thiserror::Error, TS)]
 #[serde(rename_all = "camelCase", tag = "kind")]
+#[ts(export)]
 pub enum ModelRequestError {
     #[error("{message}")]
     Refused { message: String },

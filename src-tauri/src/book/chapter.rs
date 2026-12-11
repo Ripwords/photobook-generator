@@ -10,6 +10,7 @@ use crate::book::cull::Photo;
 use crate::cluster::EVENT_GAP_SECONDS;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use ts_rs::TS;
 
 /// A GPS fix. Built only through `LatLon::new`, so every value is a real
 /// place on the globe.
@@ -98,8 +99,9 @@ pub fn chapters(photos: &[Photo], places: bool) -> Vec<u32> {
 
 /// The place chapters of an analysed set, for the draft screen's contact
 /// sheet, and how many photos had a location to split by.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct PlaceChapters {
     pub located: usize,
     pub chapters: std::collections::HashMap<String, u32>,

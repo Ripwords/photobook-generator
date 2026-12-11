@@ -1,14 +1,6 @@
-/**
- * Mirrors `commands::CacheStatus`, pinned by `tests/fixtures/wire/cache-status.json`.
- * `pinnedBytes` is what saved books, books in the trash and open drafts use:
- * eviction never touches it, so it can exceed the limit.
- */
-export interface CacheStatus {
-  usedBytes: number;
-  pinnedBytes: number;
-  limitBytes: number;
-  overBudget: boolean;
-}
+import type { CacheStatus } from "./generated";
+
+export type { CacheStatus };
 
 const KiB = 1024;
 const MiB = 1024 * KiB;

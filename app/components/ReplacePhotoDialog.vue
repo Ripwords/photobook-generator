@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 import { open as pickFile } from "@tauri-apps/plugin-dialog";
 import {
   cropStyle,
@@ -81,10 +82,10 @@ async function load() {
   try {
     const answer =
       target.kind === "cover"
-        ? await invoke<SlotCandidate[]>("cover_candidates", { projectId: layout.projectId, side: target.side })
+        ? await call("cover_candidates", { projectId: layout.projectId, side: target.side })
         : target.kind === "opening"
-          ? await invoke<SlotCandidate[]>("page_candidates", { projectId: layout.projectId })
-          : await invoke<SlotCandidate[]>("slot_candidates", {
+          ? await call("page_candidates", { projectId: layout.projectId })
+          : await call("slot_candidates", {
               projectId: layout.projectId,
               placement: target.placement,
             });
@@ -214,7 +215,7 @@ async function addFromDisk() {
   const mine = session;
   importing.value = true;
   try {
-    const added = await invoke<ImportedPhoto>("import_photo", {
+    const added = await call("import_photo", {
       projectId: layout.projectId,
       path: picked,
     });

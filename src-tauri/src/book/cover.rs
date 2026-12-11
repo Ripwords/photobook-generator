@@ -13,14 +13,16 @@ use crate::book::score::Rejection;
 use crate::geometry::{CoverSide, Rect};
 use crate::print_spec::PrintSpec;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// A plain sRGB colour, on the wire and on disk as `#rrggbb`.
 ///
 /// One spelling everywhere -- the stored book, the edit the webview sends,
 /// the preview and the manifest -- so there is no second form to convert
 /// between, and a malformed colour is refused where it enters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(try_from = "String", into = "String")]
+#[ts(export, as = "String")]
 pub struct Rgb {
     pub r: u8,
     pub g: u8,

@@ -21,10 +21,12 @@ use crate::book::edit::{BookEdit, PlacementRef};
 use crate::book::pace::Book;
 use crate::geometry::Rect;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// Which way along the timeline to move.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub enum Step {
     Undo,
     Redo,
@@ -32,8 +34,9 @@ pub enum Step {
 
 /// What the Undo and Redo controls offer, or `None` where the timeline ends.
 /// The strings are `edit_label`s, so the button reads "Undo resize".
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct HistoryStatus {
     /// The edit stepping back would reverse.
     pub undo: Option<String>,

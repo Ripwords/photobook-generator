@@ -1,4 +1,5 @@
-import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 import {
   type GraphicsLevel,
   type GraphicsMode,
@@ -25,10 +26,10 @@ export function useGraphics() {
   const previewsLevel = useState<GraphicsLevel | null>("graphics-previews-level", () => null);
   const error = ref<string | null>(null);
 
-  async function run(command: string, args?: Record<string, unknown>) {
+  async function run(request: () => Promise<GraphicsStatus>) {
     error.value = null;
     try {
-      status.value = await invoke<GraphicsStatus>(command, args);
+      status.value = await request();
     } catch (e) {
       error.value = e instanceof Error ? e.message : String(e);
     }
@@ -50,7 +51,7 @@ export function useGraphics() {
       if (pass === latestPass) previews.value = { ...previews.value, ...batch };
     };
     try {
-      await invoke("photo_previews", { items, onBatch });
+      await call("photo_previews", { items, onBatch });
     } catch (e) {
       // The thumbnails stay; a failed pass costs sharpness, never a photo.
       console.warn("photo previews failed", e);
@@ -60,8 +61,8 @@ export function useGraphics() {
   return {
     status,
     error,
-    refresh: () => run("graphics_status"),
-    setMode: (mode: GraphicsMode) => run("set_graphics_mode", { mode }),
+    refresh: () => run(() => call("graphics_status")),
+    setMode: (mode: GraphicsMode) => run(() => call("set_graphics_mode", { mode })),
     sharpen,
     src: (photo: Pick<PreviewPhoto, "hash" | "thumbnailPath">) => {
       const file = photoFile(photo, previews.value);

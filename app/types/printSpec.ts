@@ -5,8 +5,8 @@
  * owns that: `PrintSpec` there has private fields and no `Deserialize` that
  * skips its validator, so every spec that reaches the engine -- over IPC, out
  * of a saved `book_json`, out of a hand-edited database row -- has passed
- * `TryFrom<RawPrintSpec>`. This file mirrors the shape so the panel can hold
- * one, show it, and hand it back. Anything that looks like a rule belongs on
+ * `TryFrom<RawPrintSpec>`. The type is generated from that struct; this file
+ * lets the panel hold one, show it, and hand it back. Anything that looks like a rule belongs on
  * the Rust side.
  *
  * The one exception is deliberate and documented where it lives: `shapeNote`
@@ -21,37 +21,11 @@
  */
 
 import type { PreflightFinding } from "./book";
-import type { PreviewGeometry, PreviewRect } from "./preview";
+import type { PreviewRect } from "./preview";
 
-/**
- * Mirrors `print_spec::PrintSpec`, which serialises camelCase.
- *
- * Inches at full `f64` precision, always, whatever unit is on screen. The
- * display unit is a separate preference and must never be stored alongside
- * these numbers: `PrintSpec` derives `PartialEq` in Rust, and `SetPrintSpec`
- * asks whether the spec actually changed before it re-crops every placement,
- * so a unit field would make flipping a display toggle re-crop the book.
- */
-export interface PrintSpec {
-  /** Finished page width after trimming, plus the bleed on the outer edge. */
-  pageWIn: number;
-  pageHIn: number;
-  /** Bleed on the three outer edges. There is none at the fold. */
-  bleedIn: number;
-  /** Width of the dead strip measured inward from the fold. */
-  gutterIn: number;
-  /** Inset from the trim that nothing important should cross. */
-  safeMarginIn: number;
-  /** Below this, a photo blocks the export. */
-  minDpi: number;
-  /** At or above this, resolution stops counting against a placement. */
-  warnDpi: number;
-  /**
-   * How far a cover photo runs past the trim to fold around the board, on
-   * the top, bottom and outer edge.
-   */
-  coverWrapIn: number;
-}
+import type { PrintSpec, SpecCheck, SpecError, SpecField } from "./generated";
+
+export type { PrintSpec, SpecCheck, SpecError, SpecField };
 
 /** The panel's one display unit. A preference, never part of the spec. */
 export type LengthUnit = "in" | "mm";
@@ -259,29 +233,6 @@ export function shapeNote(spec: PrintSpec): string | null {
 export function lowResolutionNote(spec: PrintSpec): string | null {
   return spec.minDpi < 150 ? "Below 150 DPI, photos print visibly soft." : null;
 }
-
-/** Mirrors `print_spec::SpecField`: the spec key a refusal is about. */
-export type SpecField = keyof PrintSpec;
-
-/** Mirrors `print_spec::SpecError`. Lengths are inches; DPI is DPI. */
-export type SpecError =
-  | { kind: "notFinite"; field: SpecField }
-  | { kind: "notPositive"; field: SpecField; value: number }
-  | { kind: "negative"; field: SpecField; value: number }
-  | { kind: "tooLarge"; field: SpecField; value: number; limit: number }
-  | { kind: "noSafeArea"; axis: "horizontal" | "vertical"; insetsIn: number; pageIn: number }
-  | { kind: "warnBelowFloor"; minDpi: number; warnDpi: number };
-
-/** Mirrors `reprint::SpecCheck`. */
-export type SpecCheck =
-  | { kind: "refused"; error: SpecError }
-  | {
-      kind: "checked";
-      geometry: PreviewGeometry;
-      findings: PreflightFinding[];
-      recrops: boolean;
-      recropsCover: boolean;
-    };
 
 const FIELD_OF: Record<SpecField, PrintSizeField> = {
   pageWIn: "trimW",

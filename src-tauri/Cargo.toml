@@ -55,6 +55,13 @@ uuid = { version = "1", features = ["v4"] }
 # Decodes the sidecar's base64 feature print (`book::cull::decode_feature_print`).
 base64 = "0.22"
 
+# TypeScript declarations for every type that crosses to the webview, written
+# to `app/types/generated/` by `bun run gen:types` (the `export_bindings_*`
+# tests ts-rs generates). Version 12, not 11: `TS_RS_LARGE_INT` (see
+# `.cargo/config.toml`) only exists from 12 on, and without it every `u64`
+# and `i64` becomes `bigint`, which is not what serde_json puts on the wire.
+ts-rs = { version = "12", features = ["serde-json-impl", "no-serde-warnings"] }
+
 [dev-dependencies]
 tempfile = "3"
 

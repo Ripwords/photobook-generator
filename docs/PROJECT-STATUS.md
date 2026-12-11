@@ -284,9 +284,23 @@ like a story is the user's call.
 
 ### 8. Known smaller debts
 
-- `AnalysisSummary.photos` is `Vec<serde_json::Value>` (`commands.rs`) with no compile-time
-  link to the TypeScript `AnalyzedPhoto`. A field rename on either side is a silent
-  `undefined`.
+- **The Rust/TypeScript boundary is generated, with five known limits** (closed the old
+  "untyped `AnalysisSummary.photos`" debt on 2026-12-11). Every type a command takes,
+  returns or streams derives `ts_rs::TS` (ts-rs 12). `bun run gen:types` writes
+  `app/types/generated/`, which is committed and drift-checked in CI. The photo records are
+  `AnalyzedPhoto`/`PartialAnalyzedPhoto` (`src-tauri/src/analyzed_photo.rs`), whose required
+  keys match `cull::from_features` exactly. Every call goes through `call` in
+  `app/ipc/commands.ts`, and oxlint bans `invoke` elsewhere. Limits:
+  1. The result type each entry in `Commands` maps to is written by hand. The name list is
+     pinned against `generate_handler!` (`tests/ipc-commands.test.ts`), but nothing proves
+     each result type.
+  2. Command rejections are untyped.
+  3. `generate_book`'s `photos` argument is still `Vec<Value>` in Rust.
+  4. The fixture `satisfies` check (`tests/types/wire-fixtures.ts`) widens JSON strings, so
+     it cannot check a variant's tag.
+  5. The webview receives about 5.3 KB per photo it never reads (4.1 KB of it
+     `featurePrint`), only to send it back to `generate_book`, and the analysis summary is
+     sent twice. Under measurement in the performance pass.
 - Two byte-identical files in the same scan both go to the sidecar; the cache dedupes only
   across runs.
 - `SidecarPool`'s respawn-on-crash path is untested (needs a live `AppHandle`).

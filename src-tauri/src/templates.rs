@@ -12,9 +12,11 @@ use crate::geometry::{spread_to_page, BleedEdge, Rect, Side};
 use crate::print_spec::PrintSpec;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(export)]
 pub enum Role {
     Hero,
     Support,
@@ -200,8 +202,9 @@ struct Refused {
 
 /// A user layout this book's print size cannot print, and why. The layout
 /// menu shows it dimmed with these reasons rather than hiding it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct RefusedLayout {
     pub template_id: String,
     pub problems: Vec<Problem>,

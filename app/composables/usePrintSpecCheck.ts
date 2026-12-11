@@ -1,8 +1,8 @@
-import { invoke } from "@tauri-apps/api/core";
+import { call } from "~/ipc/commands";
 // Explicit rather than auto-imported so `tests/printSpec.test.ts` can run this
 // under plain vitest, like `usePhotoOverrides`.
 import { ref, watch, type Ref } from "vue";
-import type { CheckState, Proposal, SpecCheck } from "~/types/printSpec";
+import type { CheckState, Proposal } from "~/types/printSpec";
 
 /** Typing pauses this long before Rust is asked about the new numbers. */
 export const SPEC_CHECK_SETTLE_MS = 300;
@@ -29,7 +29,7 @@ export function usePrintSpecCheck(projectId: Ref<number | null>, proposal: Ref<P
     const p = proposal.value;
     if (!p.ok) return;
     try {
-      const result = await invoke<SpecCheck>("check_print_spec", { projectId: projectId.value, spec: p.spec });
+      const result = await call("check_print_spec", { projectId: projectId.value, spec: p.spec });
       if (generation === latest) state.value = { status: "done", result };
     } catch (e) {
       if (generation === latest) state.value = { status: "failed", error: String(e) };
