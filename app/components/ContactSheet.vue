@@ -192,6 +192,9 @@ watch([tileWidth, rows], () => virtualizer.value.measure());
  * sheet goes, with its header visible lower down.
  */
 function revealEvent(event: number) {
+  // Revealing a skipped event may just have switched to All photos.
+  // Measure the new toolbar/help offset before ResizeObserver runs.
+  measure();
   const index = rows.value.findIndex((row) => row.kind === "event" && row.event === event);
   const start = rowStarts.value[index];
   if (start === undefined) return;

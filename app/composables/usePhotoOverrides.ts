@@ -3,7 +3,7 @@ import { call } from "~/ipc/commands";
 // can be exercised by `tests/overrides.test.ts` under plain vitest, which has
 // no Nuxt runtime. The round trip below is the single mechanism keeping the
 // culling rule out of the webview, so it is worth being testable.
-import { computed, ref, watch, type Ref } from "vue";
+import { computed, onScopeDispose, ref, watch, type Ref } from "vue";
 import { withOverride, type AnalyzedPhoto, type PhotoOverride, type PhotoOverrides } from "~/types/features";
 
 /**
@@ -74,6 +74,17 @@ export function usePhotoOverrides(
   let latest = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
+  // Clicks inside one settle window share the same verdict and promise.
+  let pending: PromiseWithResolvers<void> | undefined;
+  function cancelPending() {
+    latest += 1;
+    clearTimeout(timer);
+    pending?.resolve();
+    pending = undefined;
+    busy.value = false;
+  }
+  onScopeDispose(cancelPending, true);
+
   watch(
     source,
     (next) => {
@@ -81,9 +92,7 @@ export function usePhotoOverrides(
       error.value = null;
       photoSetId.value += 1;
       // Any reply still in flight describes the previous set.
-      latest += 1;
-      clearTimeout(timer);
-      busy.value = false;
+      cancelPending();
       // Decisions already made about this set -- the screen was left and came
       // back, or a saved book's were restored -- have to be stamped onto it by
       // Rust again. `immediate` because the first set arrives through here.
@@ -131,13 +140,15 @@ export function usePhotoOverrides(
    */
   function setOverride(hash: string, state: PhotoOverride): Promise<void> {
     overrides.value = withOverride(overrides.value, hash, state);
+    latest += 1;
     busy.value = true;
     clearTimeout(timer);
-    return new Promise((resolve) => {
-      timer = setTimeout(() => {
-        void refresh().then(resolve);
-      }, OVERRIDE_SETTLE_MS);
-    });
+    const batch = (pending ??= Promise.withResolvers<void>());
+    timer = setTimeout(() => {
+      pending = undefined;
+      void refresh().then(batch.resolve);
+    }, OVERRIDE_SETTLE_MS);
+    return batch.promise;
   }
 
   const includedCount = computed(

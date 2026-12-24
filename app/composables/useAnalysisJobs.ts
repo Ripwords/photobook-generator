@@ -56,6 +56,7 @@ export interface AnalysisJob {
    * default, which only Rust knows -- see `default_print_spec`.
    */
   spec: PrintSpec | null;
+  pages: number | null;
   /** The book's switches, such as splitting chapters by place. */
   options: BookOptions;
 }
@@ -68,6 +69,7 @@ export interface NewJob {
   restoreOverrides?: PhotoOverrides;
   restoreTiers?: EventTiers;
   spec?: PrintSpec | null;
+  pages?: number | null;
   options?: BookOptions;
 }
 
@@ -85,6 +87,7 @@ export interface SavedDraft {
   /** The tier choices to apply once the draft is analysed again. */
   tiers: EventTiers;
   spec: PrintSpec | null;
+  pages: number | null;
   options: BookOptions;
 }
 
@@ -101,6 +104,7 @@ export function savedDraft(job: AnalysisJob): SavedDraft {
     replacing: job.replacing ? { ...job.replacing } : null,
     overrides: { ...(analysed ? job.overrides : job.restoreOverrides) },
     tiers: { ...(analysed ? job.tiers : job.restoreTiers) },
+    pages: job.pages,
     spec: job.spec ? { ...job.spec } : null,
     options: { ...job.options },
   };
@@ -195,6 +199,7 @@ export function parseSavedDraft(json: string): SavedDraft | null {
     replacing: replaced,
     overrides: decisions,
     tiers: chosenTiers,
+    pages: typeof value.pages === "number" && Number.isSafeInteger(value.pages) && value.pages > 0 ? value.pages : null,
     spec: parseSpec(spec),
     options: parseOptions(options),
   };
@@ -259,7 +264,7 @@ export function createAnalysisJobs() {
     const onEvent = new Channel<AnalysisEvent>();
     // oxlint-disable-next-line unicorn/prefer-add-event-listener -- not an EventTarget
     onEvent.onmessage = (event) => {
-      if (current()) job.stream = applyAnalysisEvent(job.stream, event);
+      if (current() && job.running) job.stream = applyAnalysisEvent(job.stream, event);
     };
 
     try {
@@ -285,6 +290,9 @@ export function createAnalysisJobs() {
       if (current()) job.error = String(error);
     }
     if (!current()) return;
+    // The sheet now renders the final records. Release the streaming copy,
+    // and ignore channel events still in transit after invoke resolved.
+    job.stream = { ...job.stream, partialPhotos: [] };
     job.running = false;
     for (const listener of settledListeners) listener(job);
   }
@@ -307,6 +315,7 @@ export function createAnalysisJobs() {
       error: null,
       overrides: {},
       tiers: {},
+      pages: options.pages ?? null,
       spec: options.spec ?? null,
       options: { ...(options.options ?? DEFAULT_BOOK_OPTIONS) },
     }) as AnalysisJob;
@@ -392,6 +401,7 @@ export function createAnalysisJobs() {
     const job = find(id);
     if (!job) return;
     jobs.value = jobs.value.filter((other) => other !== job);
+    attempts.delete(id);
     if (!job.running) forgetRun(jobRunId(job));
   }
 
@@ -406,28 +416,42 @@ export function createAnalysisJobs() {
     return () => settledListeners.delete(listener);
   }
 
-  /** Each saved draft's JSON, as last written, by id. */
+  const storageError = ref<string | null>(null);
+  // A job created during startup can already own a session id that the
+  // database used. Keep both identities stable without moving the saved row.
+  const rowIds = new WeakMap<AnalysisJob, number>();
   const saved = new Map<number, string>();
-  /** Writes go one after another, so a later save cannot land before an earlier one. */
-  let writes: Promise<unknown> = Promise.resolve();
+  let writes = Promise.resolve();
 
-  function write(command: string, request: () => Promise<null>) {
-    writes = writes
-      .then(request)
-      .catch((error: unknown) => console.warn(`${command} failed`, error));
+  function draftSnapshot() {
+    return new Map(jobs.value.map((job) => {
+      const id = rowIds.get(job) ?? job.id;
+      return [id, JSON.stringify({ ...savedDraft(job), id })] as const;
+    }));
   }
 
-  /** Saves what changed since the last save, and deletes what is gone. */
-  function syncSaved() {
-    const current = new Map(jobs.value.map((job) => [job.id, JSON.stringify(savedDraft(job))]));
-    for (const [id, json] of current) {
-      if (saved.get(id) !== json) write("save_draft", () => call("save_draft", { id, json }));
-    }
-    for (const id of saved.keys()) {
-      if (!current.has(id)) write("delete_draft", () => call("delete_draft", { id }));
-    }
-    saved.clear();
-    for (const [id, json] of current) saved.set(id, json);
+  // Compare against confirmed writes inside the queue. A failed operation
+  // stays dirty so the next snapshot (including window close) retries it.
+  function syncSaved(current = draftSnapshot()) {
+    writes = writes.then(async () => {
+      let failure: string | null = null;
+      for (const id of new Set([...current.keys(), ...saved.keys()])) {
+        const json = current.get(id);
+        if (saved.get(id) === json) continue;
+        try {
+          if (json === undefined) {
+            await call("delete_draft", { id });
+            saved.delete(id);
+          } else {
+            await call("save_draft", { id, json });
+            saved.set(id, json);
+          }
+        } catch (error) {
+          failure = String(error);
+        }
+      }
+      storageError.value = failure;
+    });
   }
 
   /**
@@ -446,21 +470,25 @@ export function createAnalysisJobs() {
   }
 
   async function loadDrafts() {
-    let rows: string[] = [];
+    let rows: [number, string][];
     try {
       rows = await call("list_drafts");
     } catch (error) {
-      console.warn("could not load saved drafts", error);
+      // Do not start upserting into a database whose ids we couldn't read.
+      storageError.value = String(error);
+      restoring = undefined;
+      return;
     }
-    for (const json of rows) {
+    const reserved = new Set(rows.map(([id]) => id));
+    for (const id of reserved) nextId = Math.max(nextId, id + 1);
+    for (const job of jobs.value) {
+      if (reserved.has(job.id)) rowIds.set(job, nextId++);
+    }
+    for (const [id, json] of rows) {
       const draft = parseSavedDraft(json);
       if (!draft) continue;
-      saved.set(draft.id, json);
-      // Ids are this session's, so a draft started while these loaded
-      // cannot collide with one of them. The old row is deleted and the
-      // draft saved again under its new id.
-      nextId = Math.max(nextId, draft.id + 1);
-      const reused = jobs.value.some((job) => job.id === draft.id);
+      saved.set(id, json);
+      const sessionId = find(id) ? nextId++ : id;
       addJob(
         {
           name: draft.name,
@@ -468,19 +496,23 @@ export function createAnalysisJobs() {
           replacing: draft.replacing,
           restoreOverrides: draft.overrides,
           restoreTiers: draft.tiers,
+          pages: draft.pages,
           spec: draft.spec,
           options: draft.options,
         },
-        reused ? nextId++ : draft.id,
+        sessionId,
       );
+      if (sessionId !== id) rowIds.set(find(sessionId)!, id);
     }
-    watch(() => jobs.value.map((job) => JSON.stringify(savedDraft(job))), syncSaved, {
+    watch(draftSnapshot, syncSaved, {
       immediate: true,
     });
   }
 
   /** Waits for every save so far to be written. */
   async function flushDrafts() {
+    await restoreDrafts();
+    if (!restoring) return;
     syncSaved();
     await writes;
   }
@@ -501,6 +533,7 @@ export function createAnalysisJobs() {
     onSettled,
     restoreDrafts,
     flushDrafts,
+    storageError,
   };
 }
 

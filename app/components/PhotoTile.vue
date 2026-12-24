@@ -53,6 +53,7 @@ function press(state: Exclude<PhotoOverride, "auto">) {
  * whole point of the include control.
  */
 const dimmed = computed(() => !isKept);
+const filename = computed(() => photo.path.split("/").at(-1) ?? photo.path);
 
 const src = computed(() => (photo.thumbnailPath ? convertFileSrc(photo.thumbnailPath) : null));
 // While a photo is still streaming in, it has no aesthetic/sharpness
@@ -72,20 +73,19 @@ const sharpnessPct = computed(() => (isRanked(photo) ? photo.sharpnessPct : null
 
 <template>
   <figure
+    :aria-label="filename"
     class="group relative aspect-square overflow-hidden rounded-lg bg-elevated"
-    :class="[
-      isHero ? 'ring-2 ring-inverted ring-offset-2 ring-offset-(--ui-bg)' : 'ring ring-default',
-      dimmed ? 'opacity-45 grayscale' : '',
-    ]"
+    :class="isHero ? 'ring-2 ring-inverted ring-offset-2 ring-offset-(--ui-bg)' : 'ring ring-default'"
   >
     <img
       v-if="src"
       :src="src"
-      alt=""
+      :alt="filename"
       loading="lazy"
       width="400"
       height="400"
-      class="size-full object-cover"
+      class="size-full object-cover transition"
+      :class="dimmed && 'opacity-45 grayscale group-hover:opacity-100 group-hover:grayscale-0 group-focus-within:opacity-100 group-focus-within:grayscale-0'"
     />
     <div v-else class="flex size-full items-center justify-center">
       <UIcon name="i-lucide-image-off" class="size-6 text-muted" />
@@ -96,7 +96,7 @@ const sharpnessPct = computed(() => (isRanked(photo) ? photo.sharpnessPct : null
       color="neutral"
       size="lg"
       class="absolute top-2 left-2 gap-1 bg-black/60 text-white ring-0"
-      :title="`Best of ${burstSize} near-duplicate frames`"
+      :title="`${burstSize} similar photos in this burst`"
     >
       <UIcon name="i-lucide-images" class="size-3.5" />
       <span class="tabular-nums">{{ burstSize }}</span>
@@ -113,10 +113,12 @@ const sharpnessPct = computed(() => (isRanked(photo) ? photo.sharpnessPct : null
       second implementation Phase 2 removed.
     -->
     <div
-      class="absolute inset-x-0 top-0 flex justify-center gap-1 p-2 transition-opacity"
+      v-if="ranked"
+      class="absolute inset-x-0 bottom-0 flex justify-start gap-1 p-1 transition-opacity"
       :class="override === 'auto' ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100' : 'opacity-100'"
     >
       <UButton
+        size="sm"
         :icon="override === 'include' ? 'i-lucide-check-circle-2' : 'i-lucide-circle-plus'"
         :color="override === 'include' ? 'primary' : 'neutral'"
         :class="override === 'include' ? '' : 'bg-black/60 text-white'"
@@ -126,6 +128,7 @@ const sharpnessPct = computed(() => (isRanked(photo) ? photo.sharpnessPct : null
         @click="press('include')"
       />
       <UButton
+        size="sm"
         :icon="override === 'exclude' ? 'i-lucide-x-circle' : 'i-lucide-circle-minus'"
         :color="override === 'exclude' ? 'error' : 'neutral'"
         :class="override === 'exclude' ? '' : 'bg-black/60 text-white'"
@@ -140,7 +143,7 @@ const sharpnessPct = computed(() => (isRanked(photo) ? photo.sharpnessPct : null
       v-if="isHero"
       size="sm"
       class="absolute top-2 right-2 gap-1 bg-white text-black ring-0"
-      title="Highest-ranked photo in this event"
+      title="Highest-ranked selection in this event"
     >
       <UIcon name="i-lucide-star" class="size-3" />
     </UBadge>
@@ -178,12 +181,14 @@ const sharpnessPct = computed(() => (isRanked(photo) ? photo.sharpnessPct : null
     -->
     <UPopover :content="{ side: 'top', align: 'end' }">
       <UButton
+        size="sm"
         icon="i-lucide-info"
         color="neutral"
-        class="absolute right-2 bottom-2 bg-black/60 text-white opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+        class="absolute right-1 bottom-1 bg-black/60 text-white opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
         aria-label="Photo details"
       />
       <template #content>
+        <p class="max-w-64 truncate px-3 pt-3 text-sm font-medium" :title="photo.path">{{ filename }}</p>
         <dl
           v-if="ranked && aestheticPct !== null && sharpnessPct !== null"
           class="grid grid-cols-[auto_auto] gap-x-4 gap-y-1.5 p-3 text-sm tabular-nums"

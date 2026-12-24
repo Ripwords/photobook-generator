@@ -74,7 +74,7 @@ export interface Commands {
   // --- analysis and drafts (`commands.rs`)
   analyze_folders: { args: { folders: string[]; onEvent: Channel<AnalysisEvent> }; result: AnalysisSummary };
   forget_run: { args: { runId: number }; result: null };
-  list_drafts: { args: undefined; result: string[] };
+  list_drafts: { args: undefined; result: [number, string][] };
   save_draft: { args: { id: number; json: string }; result: null };
   delete_draft: { args: { id: number }; result: null };
   apply_photo_overrides: { args: { runId: number; overrides: Overrides }; result: string[] };
@@ -168,11 +168,31 @@ export type Command = keyof Commands;
 export type CommandArgs<K extends Command> = Commands[K]["args"];
 export type CommandResult<K extends Command> = Commands[K]["result"];
 
+// Both the agent and editor read, modify and save a whole book in Rust.
+// Serialise those calls per book in this single webview, including the
+// editor's layout refresh, so a second edit never starts from a stale copy.
+const pendingEdits = new Map<number, Promise<unknown>>();
+
 /** Calls a Rust command. A command that takes no arguments is called with none. */
 export function call<K extends Command>(
   command: K,
   ...args: CommandArgs<K> extends undefined ? [] : [CommandArgs<K>]
 ): Promise<CommandResult<K>> {
   const [payload] = args;
-  return payload === undefined ? invoke(command) : invoke(command, payload);
+  if (payload === undefined) return invoke(command);
+  const send = () => invoke<CommandResult<K>>(command, payload);
+  if (
+    (command !== "agent_edit" && command !== "edit_book" && command !== "step_book" && command !== "book_layout") ||
+    !("projectId" in payload) || payload.projectId == null
+  ) return send();
+
+  const id = payload.projectId;
+  const previous = pendingEdits.get(id);
+  const result = previous ? previous.then(send, send) : send();
+  pendingEdits.set(id, result);
+  const release = () => {
+    if (pendingEdits.get(id) === result) pendingEdits.delete(id);
+  };
+  void result.then(release, release);
+  return result;
 }

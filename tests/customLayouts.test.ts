@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { call } from "../app/ipc/commands";
 import {
   customLayoutErrorText,
   isPrintRule,
@@ -10,6 +11,8 @@ import {
   type Problem,
   type RefusedLayout,
 } from "../app/types/customLayouts";
+
+vi.mock("../app/ipc/commands", () => ({ call: vi.fn() }));
 
 /**
  * The TypeScript half of `tests/fixtures/wire/custom-layouts.json`; the Rust
@@ -108,5 +111,38 @@ describe("isPrintRule", () => {
     for (const [kind, print] of Object.entries(kinds)) {
       expect(isPrintRule(kind as Problem["kind"]), kind).toBe(print);
     }
+  });
+});
+
+describe("layout library updates", () => {
+  it("keeps confirmed saves if the list is unavailable and ignores an older refresh", async () => {
+    const { useCustomLayouts } = await import("../app/composables/useCustomLayouts");
+    const store = useCustomLayouts();
+    const layout = fixture.layouts[0]!;
+    const renamed = { ...layout, name: "Travel" };
+    const pending = Promise.withResolvers<CustomLayout[]>();
+    const invoke = vi.mocked(call);
+    invoke.mockImplementation(async (command) => {
+      if (command === "list_custom_layouts") return pending.promise;
+      if (command === "list_builtin_layouts") return [];
+      if (command === "default_print_spec") return null;
+      throw new Error("Unexpected command");
+    });
+    const refresh = store.refresh();
+    invoke.mockResolvedValueOnce(layout).mockRejectedValue(new Error("Cannot refresh"));
+    const created = await store.create(layout.name, layout.shape);
+    expect(created.ok).toBe(true);
+    pending.resolve([]);
+    await refresh;
+    expect(store.layouts.value).toEqual([layout]);
+
+    invoke.mockResolvedValueOnce(renamed);
+    await store.rename(layout.id, renamed.name);
+    expect(store.layouts.value).toEqual([renamed]);
+    expect((await store.remove(layout.id)).ok).toBe(false);
+    expect(store.layouts.value).toEqual([renamed]);
+    invoke.mockResolvedValueOnce(null);
+    await store.remove(layout.id);
+    expect(store.layouts.value).toEqual([]);
   });
 });

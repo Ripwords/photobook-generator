@@ -1021,7 +1021,7 @@ export async function invoke<T>(command: string, args?: Args): Promise<T> {
 
     // Kept in localStorage, so reloading the page is the mock's restart.
     case "list_drafts":
-      return Object.values(savedDrafts()) as T;
+      return Object.entries(savedDrafts()).map(([id, json]) => [Number(id), json]) as T;
 
     case "save_draft":
       writeDrafts({ ...savedDrafts(), [args?.id as number]: args?.json as string });

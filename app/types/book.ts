@@ -291,19 +291,9 @@ export function includeOverflowLabel(option: PageOption): string | null {
  * falls back to the cull verdict -- the same thing the contact sheet showed
  * before options existed at all.
  */
-export function isPlaced(photo: { path: string; kept: boolean }, option: PageOption | undefined): boolean {
-  return option ? option.selectedPaths.includes(photo.path) : photo.kept;
-}
-
-/**
- * How many of `photos` land in the book at the chosen length -- the same
- * membership `isPlaced` checks one photo at a time, counted. Drives the
- * contact sheet's toolbar count and its "In the book" filter, so both agree
- * with what the tiles dim instead of drifting back to the cull verdict once
- * a recommendation exists.
- */
-export function placedCount(photos: readonly { path: string; kept: boolean }[], option: PageOption | undefined): number {
-  return photos.filter((photo) => isPlaced(photo, option)).length;
+export function placementFilter(option: PageOption | undefined) {
+  const paths = option && new Set(option.selectedPaths);
+  return (photo: { path: string; kept: boolean }) => paths ? paths.has(photo.path) : photo.kept;
 }
 
 /**
@@ -643,8 +633,8 @@ export function selectionLabel(project: ProjectDetail): string | null {
   return `Your selection: ${parts.join(", ")}`;
 }
 
-export function projectDetailLabel(project: ProjectDetail): string {
-  const count = project.exports.length;
+export function projectDetailLabel(project: ProjectDetail, additionalExports = 0): string {
+  const count = project.exports.length + additionalExports;
   const exports =
     count === 0 ? "not exported yet" : count === 1 ? "exported once" : `exported ${count} times`;
   return `${project.pageCount} pages, ${project.photoCount} photos, ${exports}`;

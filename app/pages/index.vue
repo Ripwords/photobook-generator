@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { ask } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { EventTiers, PhotoOverrides } from "~/types/features";
 import type { LayoutDraft, Screen } from "~/types/navigation";
 import type { BookOptions } from "~/types/book";
-import type { PrintSpec } from "~/types/printSpec";
+import { sameSpec, sizeLabel, type PrintSpec } from "~/types/printSpec";
 import { shortcutCombo } from "~/types/shortcuts";
 import type { AnalysisJob } from "~/composables/useAnalysisJobs";
 
@@ -18,7 +19,7 @@ const {
   setFavourite,
   reveal,
 } = useProjects();
-const { jobs, find, startJob, jobForProject, onSettled, restoreDrafts, flushDrafts } =
+const { jobs, find, startJob, jobForProject, onSettled, restoreDrafts, flushDrafts, storageError } =
   useAnalysisJobs();
 
 /** The single source of navigational truth -- see `Screen`. */
@@ -33,13 +34,36 @@ const selectedJob = computed(() =>
 );
 
 const newBookOpen = ref(false);
+const layoutsScreen = useTemplateRef("layoutsScreen");
+const unit = usePrintUnit();
+
+// All paths out of a drawing go through its dirty check, including a
+// sidebar item, the Open action on a notification and window close.
+function canLeave() {
+  return layoutsScreen.value?.canLeave() ?? true;
+}
+
+watch(storageError, (message) => {
+  if (!message) {
+    toast.remove("draft-storage");
+    return;
+  }
+  toast.add({
+    id: "draft-storage",
+    duration: 0,
+    title: "Draft changes may not be saved",
+    description: message,
+    color: "error",
+    actions: [{ label: "Retry", color: "neutral", variant: "outline", onClick: () => void flushDrafts() }],
+  });
+});
 
 function newBook() {
   newBookOpen.value = true;
 }
 
-function openJob(jobId: number) {
-  screen.value = { kind: "select", jobId };
+async function openJob(jobId: number) {
+  if (find(jobId) && await canLeave()) screen.value = { kind: "select", jobId };
 }
 
 // The draft opens the moment it starts: the contact sheet fills in as the
@@ -48,7 +72,8 @@ function onStart(book: { name: string; folders: string[] }) {
   openJob(startJob(book));
 }
 
-function openBook(id: number) {
+async function openBook(id: number) {
+  if (!await canLeave()) return;
   screen.value = { kind: "editor", projectId: id };
 }
 
@@ -90,7 +115,25 @@ const listedName = computed(() => {
   return projects.value.find((project) => project.id === current.projectId)?.name;
 });
 
-function toLibrary() {
+// A sidebar or editor rename should not revert on Update. Keep a name
+// deliberately changed on the draft itself.
+watch([projects, () => jobs.value.map((job) => job.id)], ([books]) => {
+  for (const job of jobs.value) {
+    if (!job.replacing) continue;
+    const current = books.find((book) => book.id === job.replacing?.id);
+    if (!current) continue;
+    if (job.name === job.replacing.name) job.name = current.name;
+    job.replacing.name = current.name;
+  }
+});
+
+function onResized(projectId: number, before: PrintSpec, after: PrintSpec) {
+  const job = jobForProject(projectId);
+  if (job?.spec && sameSpec(job.spec, before)) job.spec = { ...after };
+}
+
+async function toLibrary() {
+  if (!await canLeave()) return;
   screen.value = { kind: "library" };
   // A book generated, renamed or exported since we left changed this list.
   void reload();
@@ -106,6 +149,10 @@ defineShortcuts({
 
 /** The Layouts screen, or its editor on a draft from a book's "New layout…". */
 function openLayouts(draft: LayoutDraft | null) {
+  if (layoutsScreen.value) {
+    void layoutsScreen.value.cancel();
+    return;
+  }
   screen.value = { kind: "layouts", draft };
 }
 
@@ -117,17 +164,27 @@ function onGenerated(projectId: number) {
 
 // Editing a book's photos twice opens the draft already doing it, rather than
 // a second one analysing the same folders.
-function onEditPhotos(payload: {
+async function onEditPhotos(payload: {
   projectId: number;
   name: string;
   sourceFolders: string[];
   overrides: PhotoOverrides;
   tiers: EventTiers;
+  pages: number;
   spec: PrintSpec | null;
   options: BookOptions | null;
 }) {
   const existing = jobForProject(payload.projectId);
   if (existing) {
+    const draftSize = existing.spec;
+    if (!draftSize && payload.spec) existing.spec = { ...payload.spec };
+    if (draftSize && payload.spec && !sameSpec(draftSize, payload.spec)) {
+      const useBookSize = await ask(
+        `This draft uses ${sizeLabel(draftSize, unit.value)}. Use the book’s current print settings (${sizeLabel(payload.spec, unit.value)}) instead?`,
+        { title: "Different print settings", okLabel: "Use book settings", cancelLabel: "Keep draft settings" },
+      );
+      if (useBookSize) existing.spec = { ...payload.spec };
+    }
     openJob(existing.id);
     return;
   }
@@ -138,6 +195,7 @@ function onEditPhotos(payload: {
       replacing: { id: payload.projectId, name: payload.name },
       restoreOverrides: payload.overrides,
       restoreTiers: payload.tiers,
+      pages: payload.pages,
       spec: payload.spec,
       options: payload.options ?? undefined,
     }),
@@ -172,7 +230,13 @@ onMounted(async () => {
   stopAnnouncing = onSettled(announce);
   void restoreDrafts();
   // Drafts are saved as they change; this waits for the last save to land.
-  stopFlushingDrafts = await getCurrentWindow().onCloseRequested(flushDrafts);
+  stopFlushingDrafts = await getCurrentWindow().onCloseRequested(async (event) => {
+    if (!await canLeave()) return event.preventDefault();
+    await flushDrafts();
+    if (storageError.value && !await ask("Some draft changes could not be saved. Close anyway?", {
+      title: "Unsaved drafts", kind: "warning", okLabel: "Close anyway", cancelLabel: "Stay",
+    })) event.preventDefault();
+  });
 });
 
 onBeforeUnmount(() => {
@@ -210,13 +274,14 @@ onBeforeUnmount(() => {
         :busy
         :error
         @new="newBook"
+        @reload="reload"
         @open="openBook"
         @rename="renameProject"
         @delete="deleteBook"
         @favourite="setFavourite"
         @reveal="reveal"
       />
-      <SelectPhotos
+      <LazySelectPhotos
         v-else-if="selectedJob"
         :key="selectedJob.id"
         :job="selectedJob"
@@ -224,18 +289,20 @@ onBeforeUnmount(() => {
         @discarded="toLibrary"
       />
       <LayoutsScreen
+        ref="layoutsScreen"
         v-else-if="screen.kind === 'layouts'"
         :key="screen.draft ? `draft-${screen.draft.projectId}` : 'layouts'"
         :draft="screen.draft"
-        @back="openBook"
+        @back="screen = { kind: 'editor', projectId: $event }"
       />
-      <BookEditor
+      <LazyBookEditor
         v-else-if="screen.kind === 'editor'"
         :key="screen.projectId"
         :project-id="screen.projectId"
         :listed-name
         @edit-photos="onEditPhotos"
         @renamed="reload"
+        @resized="onResized"
         @new-layout="openLayouts"
         @open-layouts="openLayouts(null)"
       />

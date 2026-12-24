@@ -103,7 +103,7 @@ With no books yet, the library is a short explanation of the three steps and a *
 photobook** button, which does the same as the one in the sidebar.
 
 **New photobook** asks for the book's name first, then its photo folders (**Choose
-folders…**, and **Add folders…** for more; **×** removes one). **Start** is enabled once
+folders…**, and **Add folders…** for more; **×** removes one). **Start analysis** is enabled once
 there is a folder. A blank name becomes the first folder's name, which the field shows as its
 placeholder.
 
@@ -111,7 +111,7 @@ placeholder.
 
 ![The draft screen: photos grouped by event, with the Book tab on the right](screenshots/choose-photos.png)
 
-Starting a book opens it as a **draft**. Every supported image in them and in their subfolders is analysed
+Starting a book opens it as a **draft**. Every supported image in the chosen folders and their subfolders is analysed
 on this Mac (nothing leaves the machine). Several folders are one set: every photo is ranked
 against all the others, and photos shot the same afternoon fall into one event whichever
 folder they came from.
@@ -152,10 +152,9 @@ fits the keepers and marks it **(recommended)** in the **Length** menu, which na
 by its page count and, under it, how many events get their own page and how many photos that
 length places. Every length it offers is one Pixajoy sells. Under the settings,
 **Your photos** gives the number of photos in the folders and one bar splits every one of them
-by where it ends up at the length you picked: **In the book** (the filled part), **Left out at
-N pages** (the shaded part: good photos this length has no space for, which a longer book
-places; hover the info icon) and **Repeats and screenshots** (the rest: screenshots and documents, plus the extra
-shots of a near-identical set, of which the app keeps the best one; hover the info icon). So a
+by where it ends up at the length you picked: **In the book** (the filled part), **Skipped or out of room**
+(photos in skipped events or beyond the book’s capacity) and **Excluded or filtered out**
+(photos you excluded, screenshots, documents and similar shots). So a
 trip of 1,043 photos can read 85 in the book, 375 left out and 583 repeats and
 screenshots. When you marked photos **+**, a line under **In the book** says how many of the
 placed photos are yours.
@@ -276,16 +275,16 @@ analyse at once, taking turns. When one finishes while you are elsewhere, a noti
 ready, with **Open** to go to it. The trash button at the top right of the draft,
 **Discard draft**, throws it away after asking.
 
-Drafts are saved as you go, with their names, folders, print size, **Split chapters by
-place** and your choices, and come back when
-the app is reopened. A draft that was still analysing when you quit starts again; the
-analysis is cached, so photos it already reached are quick.
+Drafts save automatically as you work. When you reopen the app, each draft keeps its name,
+folders, page count, print size, **Split chapters by place** setting and photo choices.
+Analysis resumes using cached results. If a draft fails to save, click **Retry** before quitting.
 
-Arriving here from **Edit photos** on a saved book is the same screen, as a draft named after
-that book, with its decisions, print size, event tiers and **Split chapters by place**
-restored once the analysis is done (**Edit photos** again reopens the same draft), and the
-generate control becomes two: **Update "<name>"** asks you to confirm, then builds the book
-again from these photos and settings. Changes you made in the editor -- swapped or replaced
+**Edit photos** opens a draft with the saved book’s settings and photo choices. Click it again
+to return to that draft. If you changed the print size separately in the draft and the editor,
+the app asks which settings to keep.
+
+**Update** asks you to confirm the page count and print size before it rebuilds the book.
+Changes you made in the editor -- swapped or replaced
 photos, crops, layouts, moved boxes, the cover, and photos added
 from disk -- are replaced;
 its undo history, export history and favourite star don't carry over, though files you
@@ -299,9 +298,9 @@ update of the old one.
 
 ![The book editor with both cover panels filled and the chat](screenshots/editor.png)
 
-The book, spread by spread, as it will print. **Everything on this screen is written to disk
-as you do it** (the cloud with a check, beside Undo and Redo, says it has saved; it reads **Saving…** while a change is being written), so there is nothing to
-save and you can leave whenever you like through the sidebar.
+The editor shows how each spread will print. Edits save automatically on your Mac.
+The indicator beside Undo and Redo reads **Saving…** while a change is being written,
+then shows a check when it is saved.
 
 Because it saves as you go, there is no closing without saving to fall back on, so **Undo**
 and **Redo** (the two arrows beside that check, ⌘Z and ⇧⌘Z) are the way back. Each names the
@@ -334,13 +333,14 @@ The toolbar at the top holds the title, with a pencil to rename the book; **Edit
 which takes its photo selection back to the contact sheet and re-analyses the book's own
 folders (every photo the book already holds is a cache hit; a photo added to the folder
 since is analysed for the first time, which does take a moment); **Export** (⌘E); and, at the
-far right, the chat button (a panel icon, ⌘J), which shows or hides the chat beside the book
-(while a reply is coming in, its send button stops it, and a message you type waits in the
-box until the reply has finished). The bar along the bottom starts with the book's
-print size (for example **11 x 8.5 in**), then counts its pages and the photos placed. Blank
-pages and photos left out are added as warnings, with a warning sign, only when there are
-any. What dragging a photo does in each mode is in the tooltip of that mode's button, in the
-bar above the book. When the editor is narrow (the chat open in a small window), that bar
+far right, **Chat** (⌘J). Chat starts closed and remembers your choice across books until
+you quit. While a reply is coming in, the send button stops it. You can type your next
+message while you wait.
+
+The bottom bar shows the print size, page count and number of photos placed. Click the
+blank page count to jump to the first blank page, or **Left out** to see unused photos.
+Hover over a mode button above the book to see what dragging does in that mode.
+When the editor is narrow (the chat open in a small window), that bar
 shows its buttons as icons; hover one for its name or, for the two modes, what a drag does.
 
 Each chapter starts with a heading above its first opening. The heading gives the chapter
@@ -678,4 +678,4 @@ The panel on the right checks the layout as you work:
 - **Prints at the standard size** when neither applies.
 
 Name the layout in the box at the top and press **Save layout** (**Save changes** when
-editing one), or **Cancel** to leave without saving.
+editing one), or **Cancel** to leave without saving. If you have unsaved changes, the app asks before discarding them.

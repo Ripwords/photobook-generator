@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ask } from "@tauri-apps/plugin-dialog";
 import type { DropdownMenuItem } from "@nuxt/ui";
 import type { CustomLayout, LayoutShape } from "~/types/customLayouts";
 import { copyName, nextLayoutName, shapePages } from "~/types/layoutEditor";
@@ -25,7 +26,9 @@ const { layouts, builtins, defaultSpec, refresh, create, update, rename, duplica
 const toast = useToast();
 
 const loaded = ref(false);
-void refresh().finally(() => (loaded.value = true));
+void refresh()
+  .then(() => (loaded.value = true))
+  .catch((error: unknown) => failed("Could not load layouts", String(error)));
 
 const pageAspect = computed(() => (defaultSpec.value ? defaultSpec.value.pageWIn / defaultSpec.value.pageHIn : 1.259));
 
@@ -47,6 +50,24 @@ const newItems: DropdownMenuItem[] = [
   { label: "Left page", description: "The last page, or half a spread", icon: "i-lucide-panel-left", onSelect: () => startNew({ kind: "page", side: "left", boxes: [] }) },
   { label: "Right page", description: "Page 1, or half a spread", icon: "i-lucide-panel-right", onSelect: () => startNew({ kind: "page", side: "right", boxes: [] }) },
 ];
+
+const editor = useTemplateRef("editor");
+async function canLeave() {
+  if (saving.value) return false;
+  if (!editor.value?.dirty) return true;
+  return ask("Your changes to this layout will be lost.", {
+    title: "Discard layout changes?",
+    kind: "warning",
+    okLabel: "Discard changes",
+    cancelLabel: "Keep editing",
+  });
+}
+
+async function cancel() {
+  if (editing.value && await canLeave()) leave(editing.value.projectId);
+}
+
+defineExpose({ canLeave, cancel });
 
 function leave(projectId: number | null) {
   editing.value = null;
@@ -187,6 +208,7 @@ const subtitle = computed(() => {
   </AppHeader>
 
   <LayoutEditor
+    ref="editor"
     v-if="editing"
     :key="editing.id ?? 'new'"
     :shape="editing.shape"
@@ -195,7 +217,7 @@ const subtitle = computed(() => {
     :saving
     :is-new="editing.id === null"
     @save="onSave"
-    @cancel="leave(editing.projectId)"
+    @cancel="cancel"
   />
 
   <div v-else class="min-h-0 flex-1 overflow-y-auto">

@@ -281,7 +281,11 @@ function onApply() {
       :ui="{ description: 'break-words' }"
     />
 
-    <div class="flex flex-col items-start gap-2">
+    <!-- In the editor the dry-run findings must come before the action. -->
+    <div
+      class="flex flex-col items-start gap-2"
+      :class="projectId === null && 'sticky -bottom-6 z-10 -mx-6 border-t border-default bg-default px-6 py-3'"
+    >
       <UButton block color="primary" :loading="busy" :disabled="busy || !apply.enabled" @click="onApply">
         {{ apply.label }}
       </UButton>

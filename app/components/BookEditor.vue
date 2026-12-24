@@ -10,7 +10,7 @@ import {
 } from "~/types/book";
 import type { EventTiers, PhotoOverrides } from "~/types/features";
 import type { BookOptions } from "~/types/book";
-import { sizeLabel, type PrintSpec } from "~/types/printSpec";
+import { sameSpec, sizeLabel, type PrintSpec } from "~/types/printSpec";
 import {
   canStep,
   stepLabel,
@@ -35,6 +35,7 @@ const { projectId, listedName } = defineProps<{
 const emit = defineEmits<{
   /** The name changed, so any list showing it is stale. */
   renamed: [];
+  resized: [projectId: number, before: PrintSpec, after: PrintSpec];
   /** "New layout…" from a page's layout menu: draw this on the Layouts screen. */
   newLayout: [draft: LayoutDraft];
   /** The Layouts screen, from the toast after "Save as layout…". */
@@ -50,6 +51,7 @@ const emit = defineEmits<{
       sourceFolders: string[];
       overrides: PhotoOverrides;
       tiers: EventTiers;
+      pages: number;
       /** Its print size, so generating it again keeps the book it was. */
       spec: PrintSpec | null;
       /** Its options, for the same reason. */
@@ -78,10 +80,22 @@ const {
   reveal,
 } = useBook();
 
-/** The chat panel beside the book. Open by default; the toolbar button folds it away. */
-const chatOpen = ref(true);
+// Keep the desk wide until chat is requested. Remember the panel choice
+// across books, but keep each conversation scoped to its own editor.
+const chatOpen = useState("editor-chat-open", () => false);
+const chatMounted = ref(chatOpen.value);
+watch(chatOpen, (open) => {
+  if (open) chatMounted.value = true;
+});
+const preview = useTemplateRef("preview");
 /** The export sheet: output folder, the export itself, and pre-flight's report. */
 const exportOpen = ref(false);
+function openExport() {
+  if (!layout.value || busy.value || sendOpen.value || printSizeOpen.value) return;
+  // An earlier edit error belongs to the editor, not the export sheet.
+  error.value = null;
+  exportOpen.value = true;
+}
 /** The Send to Pixajoy dialog. */
 const sendOpen = ref(false);
 /** The Print size panel. Beside the book, not over it, so the guides it proposes show live. */
@@ -92,6 +106,8 @@ const unit = usePrintUnit();
 
 async function changePrintSize(spec: PrintSpec) {
   await editBook({ kind: "setPrintSpec", spec });
+  if (!error.value) printSizeOpen.value = false;
+  else toast.add({ title: "Could not change print size", description: error.value, color: "error" });
 }
 
 /** Whether a drag moves photo boxes rather than crops -- see `BookPreview`. */
@@ -111,6 +127,18 @@ function step(which: HistoryStep) {
 }
 
 const toast = useToast();
+let editToast: string | number | undefined;
+function clearEditToast() {
+  if (editToast !== undefined) toast.remove(editToast);
+  editToast = undefined;
+}
+watch(layout, (after, before) => {
+  clearEditToast();
+  if (before && after && !sameSpec(before.spec, after.spec)) {
+    emit("resized", projectId, before.spec, after.spec);
+  }
+});
+onBeforeUnmount(clearEditToast);
 
 /**
  * "Save as layout…": the opening's boxes, waiting for a name. Saved to the
@@ -175,13 +203,20 @@ async function onEdit(edit: BookEdit) {
     return label ? label.charAt(0).toLowerCase() + label.slice(1) : "the book";
   });
   if (done && layout.value !== before) {
-    toast.add({
-      id: "edit-done",
+    const changed = layout.value;
+    editToast = toast.add({
       title: done,
       icon: "i-lucide-check",
       color: "neutral",
-      actions: [{ label: "Undo", color: "neutral", variant: "outline", onClick: () => step("undo") }],
-    });
+      actions: [{
+        label: "Undo",
+        color: "neutral",
+        variant: "outline",
+        onClick: () => {
+          if (layout.value === changed) step("undo");
+        },
+      }],
+    }).id;
   }
 }
 
@@ -195,9 +230,7 @@ defineShortcuts({
   [shortcutCombo("chat")]: { usingInput: true, handler: () => (chatOpen.value = !chatOpen.value) },
   [shortcutCombo("export")]: {
     usingInput: true,
-    handler: () => {
-      if (!sendOpen.value) exportOpen.value = true;
-    },
+    handler: openExport,
   },
 });
 
@@ -225,12 +258,22 @@ const exportPercent = computed(() =>
  * is worth less than no status line.
  */
 const exporting = ref(false);
-const saving = computed(() => busy.value && !exporting.value);
+const exportsThisVisit = ref(0);
+const exportSummary = computed(() => {
+  if (!activeProject.value || !layout.value) return "";
+  return projectDetailLabel({
+    ...activeProject.value,
+    pageCount: layout.value.pageCount,
+    photoCount: layout.value.placedPhotos,
+  }, exportsThisVisit.value);
+});
+const saving = computed(() => !!layout.value && busy.value && !exporting.value);
 
 async function runExport() {
   exporting.value = true;
   try {
     await exportBook();
+    if (exportResult.value?.written.length) exportsThisVisit.value += 1;
   } finally {
     exporting.value = false;
   }
@@ -308,6 +351,7 @@ function requestEditPhotos() {
     sourceFolders: project.sourceFolders,
     overrides: project.overrides,
     tiers: project.tiers,
+    pages: project.pageCount,
     spec: layout.value?.spec ?? null,
     options: layout.value?.options ?? null,
   });
@@ -321,8 +365,9 @@ onMounted(() => {
 <template>
   <AppHeader
     :title="activeProject?.name ?? 'Loading…'"
-    :subtitle="folderLabel"
+    :subtitle="renaming ? null : folderLabel"
     :subtitle-title="folderTitle"
+    compact-subtitle
   >
     <!-- The book's name, renamed in place. -->
     <template #title>
@@ -338,7 +383,7 @@ onMounted(() => {
         @blur="commitRenaming"
       />
       <div v-else class="flex min-w-0 items-center gap-0.5">
-        <h1 class="truncate text-sm font-semibold text-highlighted">
+        <h1 :title="activeProject?.name" class="truncate text-sm font-semibold text-highlighted">
           {{ activeProject?.name ?? "Loading…" }}
         </h1>
         <UTooltip v-if="activeProject" text="Rename">
@@ -389,8 +434,8 @@ onMounted(() => {
       button. Words appear only while a write is in flight.
     -->
     <UTooltip
-      v-if="activeProject"
-      text="All changes saved. Every change here is written to disk as you make it."
+      v-if="layout && !error"
+      :text="saving ? 'Saving changes…' : 'All changes saved on this Mac.'"
     >
       <span
         class="flex h-8 items-center gap-1.5 px-1 text-sm text-muted"
@@ -404,7 +449,7 @@ onMounted(() => {
         -->
         <UIcon
           :key="saving ? 'saving' : 'saved'"
-          :name="saving ? 'i-lucide-loader-circle' : 'i-lucide-cloud-check'"
+          :name="saving ? 'i-lucide-loader-circle' : 'i-lucide-check'"
           class="size-4 shrink-0"
           :class="saving && 'animate-spin'"
         />
@@ -428,7 +473,7 @@ onMounted(() => {
         icon="i-lucide-images"
         color="neutral"
         variant="ghost"
-        :disabled="busy || !activeProject"
+        :disabled="busy || !layout"
         @click="requestEditPhotos"
       >
         Edit photos
@@ -439,8 +484,8 @@ onMounted(() => {
       <UButton
         icon="i-lucide-download"
         color="primary"
-        :disabled="!activeProject"
-        @click="exportOpen = true"
+        :disabled="!layout || busy"
+        @click="openExport"
       >
         Export
       </UButton>
@@ -451,7 +496,7 @@ onMounted(() => {
         icon="i-lucide-send"
         color="neutral"
         variant="outline"
-        :disabled="!activeProject"
+        :disabled="!layout || busy"
         @click="sendOpen = true"
       >
         Send to Pixajoy
@@ -462,13 +507,15 @@ onMounted(() => {
 
     <UTooltip :text="chatOpen ? 'Hide the chat' : 'Show the chat'" :kbds="shortcutKbds('chat')">
       <UButton
-        :icon="chatOpen ? 'i-lucide-panel-right-close' : 'i-lucide-panel-right-open'"
+        icon="i-lucide-message-square"
         color="neutral"
         variant="ghost"
         :aria-label="chatOpen ? 'Hide the chat' : 'Show the chat'"
         :aria-pressed="chatOpen"
         @click="chatOpen = !chatOpen"
-      />
+      >
+        Chat
+      </UButton>
     </UTooltip>
   </AppHeader>
 
@@ -485,7 +532,8 @@ onMounted(() => {
             icon="i-lucide-triangle-alert"
             color="error"
             variant="subtle"
-            title="Something went wrong"
+            title="Could not open this book"
+            :actions="[{ label: 'Try again', color: 'neutral', variant: 'outline', onClick: () => openProject(projectId) }]"
             :description="error"
             :ui="{ description: 'break-words' }"
           />
@@ -496,7 +544,7 @@ onMounted(() => {
         </div>
 
         <UAlert
-          v-if="layout && error"
+          v-if="layout && error && !exportOpen"
           icon="i-lucide-triangle-alert"
           color="error"
           variant="subtle"
@@ -531,6 +579,7 @@ onMounted(() => {
           what came back -- `useBook.editBook`.
         -->
         <BookPreview
+          ref="preview"
           v-if="layout"
           v-model:edit-slots="editSlots"
           :layout
@@ -562,14 +611,26 @@ onMounted(() => {
           left out is something to act on, so it reads as a warning.
           (What a drag does lives in the mode toggle's tooltip.)
         -->
-        <span v-if="blankPages > 0" class="flex items-center gap-1.5 text-warning">
+        <button
+          v-if="blankPages > 0"
+          type="button"
+          class="flex items-center gap-1.5 rounded-sm text-toned underline-offset-4 hover:underline focus-visible:outline-2"
+          title="Jump to the first blank page"
+          @click="preview?.showBlankPage()"
+        >
           <UIcon name="i-lucide-triangle-alert" class="size-4 shrink-0" />
           {{ blankPages }} {{ blankPages === 1 ? "page prints" : "pages print" }} blank
-        </span>
-        <span v-if="layout.droppedPhotos > 0" class="flex items-center gap-1.5 text-warning">
-          <UIcon name="i-lucide-triangle-alert" class="size-4 shrink-0" />
+        </button>
+        <button
+          v-if="layout.droppedPhotos > 0"
+          type="button"
+          class="flex items-center gap-1.5 rounded-sm text-toned underline-offset-4 hover:underline focus-visible:outline-2"
+          title="Show photos left out of the book"
+          @click="preview?.showLeftOut()"
+        >
+          <UIcon name="i-lucide-images" class="size-4 shrink-0" />
           {{ layout.droppedPhotos }} left out
-        </span>
+        </button>
       </footer>
     </div>
 
@@ -582,7 +643,8 @@ onMounted(() => {
       class="w-96 shrink-0 border-l border-default bg-default"
       aria-label="Chat about this book"
     >
-      <BookChat
+      <LazyBookChat
+        v-if="chatMounted"
         :project-id="projectId"
         :layout
         @book-changed="refreshLayout"
@@ -604,13 +666,19 @@ onMounted(() => {
   <USlideover
     v-model:open="exportOpen"
     title="Export"
-    description="Print-ready files at the book's print size, checked by pre-flight before any is written."
+    description="Save each cropped photo as a separate print-ready file. We’ll check the book before writing any files."
     :ui="{ content: 'max-w-md' }"
   >
     <template #body>
       <div v-if="activeProject" class="space-y-6">
         <section class="space-y-1">
-          <p class="text-sm text-toned tabular-nums">{{ projectDetailLabel(activeProject) }}</p>
+          <p v-if="layout" class="text-sm text-toned tabular-nums">
+            {{ exportSummary }} · {{ sizeLabel(layout.spec, unit) }}
+          </p>
+          <p v-if="blankPages" class="flex items-center gap-2 text-sm font-medium text-toned">
+            <UIcon name="i-lucide-triangle-alert" class="size-4 shrink-0" />
+            {{ blankPages }} {{ blankPages === 1 ? "page prints" : "pages print" }} blank
+          </p>
           <p v-if="restoredSelection" class="flex items-center gap-1.5 text-sm text-muted">
             <UIcon name="i-lucide-hand" class="size-3 shrink-0" />
             <span>{{ restoredSelection }}</span>
@@ -621,8 +689,8 @@ onMounted(() => {
           <h3 id="export-folder" class="text-sm font-medium text-highlighted">Output folder</h3>
           <div class="flex items-center gap-2 rounded-md border border-default px-3 py-2">
             <UIcon name="i-lucide-folder" class="size-4 shrink-0 text-muted" />
-            <p v-if="outputDir" class="min-w-0 flex-1 truncate text-sm" :title="outputDir">
-              Exporting to {{ outputDir }}
+            <p v-if="outputDir" class="min-w-0 flex-1 text-sm break-all" :title="outputDir">
+              {{ outputDir }}
             </p>
             <p v-else class="min-w-0 flex-1 text-sm text-muted">
               Choose where the print files should be written.
@@ -633,7 +701,7 @@ onMounted(() => {
               :disabled="busy"
               @click="pickOutputDir"
             >
-              {{ outputDir ? "Change output folder" : "Choose output folder" }}
+              {{ outputDir ? "Change…" : "Choose output folder" }}
             </UButton>
           </div>
         </section>
@@ -642,13 +710,26 @@ onMounted(() => {
           icon="i-lucide-download"
           color="primary"
           block
-          :loading="busy"
+          :loading="exporting"
           :disabled="busy || !outputDir"
           @click="runExport"
         >
           Export
         </UButton>
 
+        <UAlert
+          v-if="error"
+          role="alert"
+          title="Something went wrong"
+          :description="error"
+          color="error"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          :ui="{ description: 'break-words' }"
+        />
+        <p v-if="exporting && !progress.running" role="status" class="text-sm text-muted">
+          Checking the book and output folder…
+        </p>
         <div v-if="progress.running" class="space-y-2">
           <UProgress color="primary" size="sm" :model-value="progress.completed" :max="progress.total" />
           <p class="text-sm text-muted tabular-nums">
@@ -690,13 +771,13 @@ onMounted(() => {
             :icon="outcome === 'partial' ? 'i-lucide-triangle-alert' : 'i-lucide-check'"
             :color="outcome === 'partial' ? 'warning' : 'success'"
             variant="subtle"
-            :title="`${counts.writtenCount} ${counts.writtenCount === 1 ? 'file' : 'files'} written to ${exportResult.outputDir}`"
+            :title="`${counts.writtenCount} ${counts.writtenCount === 1 ? 'file' : 'files'} written${counts.failedCount ? ', ' + counts.failedCount + ' failed' : ''}`"
             :description="
               exportResult.manifestError
                 ? `Format: ${exportResult.format}. The files are there, but manifest.json could not be written: ${exportResult.manifestError}`
                 : `Format: ${exportResult.format}. A manifest of what went where is in the same folder.`
             "
-            :ui="{ title: 'break-words', description: 'break-words' }"
+            :ui="{ title: 'break-words text-highlighted', description: 'break-words text-toned' }"
             orientation="vertical"
             :actions="[
               {
