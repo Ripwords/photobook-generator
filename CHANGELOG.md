@@ -1,6 +1,49 @@
 # Changelog
 
 
+## v0.5.0...master
+
+[compare changes](https://github.com/Ripwords/photobook-generator/compare/v0.5.0...master)
+
+### 🚀 Enhancements
+
+- **editor:** Simplify photo selection, preserve drafts and guard unsaved layouts ([f6b3c3f](https://github.com/Ripwords/photobook-generator/commit/f6b3c3f))
+
+### 🔥 Performance
+
+- **ipc:** Build generate_book from the cached run, not an upload ([4a00166](https://github.com/Ripwords/photobook-generator/commit/4a00166))
+- **ipc:** Send the webview only the photo fields it reads ([2185f03](https://github.com/Ripwords/photobook-generator/commit/2185f03))
+- **book:** Read a saved book's photo records once per layout and edit ([3a8e168](https://github.com/Ripwords/photobook-generator/commit/3a8e168))
+
+### 💅 Refactors
+
+- **ipc:** Type the analysis photo records ([07652d9](https://github.com/Ripwords/photobook-generator/commit/07652d9))
+- **types:** Re-export generated wire types ([fb4c41d](https://github.com/Ripwords/photobook-generator/commit/fb4c41d))
+- **ipc:** Call every command through a typed map ([bbdc0b2](https://github.com/Ripwords/photobook-generator/commit/bbdc0b2))
+
+### 📖 Documentation
+
+- **readme:** Point the download button at v0.5.0 ([f06e64f](https://github.com/Ripwords/photobook-generator/commit/f06e64f))
+- Describe the generated Rust/TypeScript boundary ([a08c025](https://github.com/Ripwords/photobook-generator/commit/a08c025))
+- Rewrite the project status for v0.5.0 and archive its history ([58f2fe1](https://github.com/Ripwords/photobook-generator/commit/58f2fe1))
+- **status:** Record the typed boundary and the performance pass ([5db8d5d](https://github.com/Ripwords/photobook-generator/commit/5db8d5d))
+
+### 📦 Build
+
+- Generate TypeScript types from Rust with ts-rs ([958c0d9](https://github.com/Ripwords/photobook-generator/commit/958c0d9))
+
+### ✅ Tests
+
+- **ipc:** Pin the command list and fixtures to the generated types ([9890cfa](https://github.com/Ripwords/photobook-generator/commit/9890cfa))
+
+### 🤖 CI
+
+- Pin Rust 1.99.1 so the sidecar integration tests can find the sidecar ([3297422](https://github.com/Ripwords/photobook-generator/commit/3297422))
+
+### ❤️ Contributors
+
+- JJ <teohjjteoh@gmail.com>
+
 ## v0.4.0...master
 
 [compare changes](https://github.com/Ripwords/photobook-generator/compare/v0.4.0...master)
