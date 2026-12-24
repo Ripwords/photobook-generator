@@ -66,13 +66,13 @@ function start() {
   <UModal
     v-model:open="open"
     title="New photobook"
-    description="Name it, then choose the folders its photos come from."
+    description="Choose one or more folders. Leave the name blank to use the first folder’s name."
     :ui="{ footer: 'justify-end' }"
     :content="{ onCloseAutoFocus }"
   >
     <template #body>
       <form id="new-book" class="space-y-5" @submit.prevent="start">
-        <UFormField label="Name" name="name">
+        <UFormField label="Name (optional)" name="name">
           <UInput
             v-model="name"
             autofocus
@@ -122,7 +122,7 @@ function start() {
     <template #footer>
       <UButton color="neutral" variant="outline" @click="open = false">Cancel</UButton>
       <UButton type="submit" form="new-book" color="primary" :disabled="folders.length === 0">
-        Start
+        Start analysis
       </UButton>
     </template>
   </UModal>

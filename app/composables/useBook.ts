@@ -1,13 +1,12 @@
 import { Channel } from "@tauri-apps/api/core";
 import { call } from "~/ipc/commands";
 import { open } from "@tauri-apps/plugin-dialog";
-// `ref`/`computed`/`Ref`, and the two composables below, are imported
+// `ref`/`computed`/`Ref` and `useBusy` are imported
 // explicitly rather than left to Nuxt's auto-imports -- the same reason
 // `usePhotoOverrides.ts` does -- so this file can be exercised by
 // `tests/book-invoke.test.ts` under plain vitest, which has no Nuxt runtime.
-import { computed, ref, type Ref } from "vue";
+import { computed, onScopeDispose, ref, type Ref } from "vue";
 import { useBusy } from "~/composables/useBusy";
-import { useProjects } from "~/composables/useProjects";
 import {
   applyExportEvent,
   initialBookState,
@@ -34,7 +33,7 @@ import type { BookOptions } from "~/types/book";
 /**
  * Everything between "the folder is analysed" and "the files are on disk":
  * how long the book should be, generating and saving it, exporting it, and
- * the list of books already saved.
+ * the current project. The shell owns and refreshes the library list.
  *
  * `recommend_book` and `generate_book` are passed the analysis's `runId`,
  * never the photos: Rust keeps every analysed set it handed out
@@ -91,7 +90,6 @@ export function useBook(
    */
   const history = ref<HistoryStatus>({ undo: null, redo: null });
   const progress = ref<ExportProgress>(initialExportProgress);
-  const { projects, refresh: loadProjects } = useProjects();
   const outputDir = ref<string | null>(null);
   const { busy, error, guard } = useBusy();
 
@@ -138,18 +136,28 @@ export function useBook(
     history.value = await call("book_history", { projectId });
   }
 
-  async function refreshRecommendation(options: BookOptions) {
+  // Coalesce quick edits before asking Rust to plan every page length.
+  // Invalidate older requests immediately, including during the settle window.
+  let revision = 0;
+  onScopeDispose(() => { revision += 1; }, true);
+  async function refreshRecommendation(options: BookOptions, settleMs = 0) {
+    const request = ++revision;
     await guard(async () => {
-      // No photos: Rust reads the set cached by `analyze_folder`. This runs
-      // on every override toggle, and re-uploading several megabytes of
-      // feature records to answer "how many keepers now?" is what made the
-      // toggle unusable on a real folder.
-      recommendation.value = await call("recommend_book", {
-        runId: runId.value,
-        overrides: overrides.value,
-        tiers: tiers.value,
-        options,
-      });
+      if (settleMs) await new Promise((resolve) => setTimeout(resolve, settleMs));
+      if (request !== revision) return;
+      try {
+        const next = await call("recommend_book", {
+          runId: runId.value,
+          overrides: overrides.value,
+          tiers: tiers.value,
+          options,
+        });
+        if (request === revision) recommendation.value = next;
+      } catch (e) {
+        if (request !== revision) return;
+        recommendation.value = null;
+        throw e;
+      }
     });
   }
 
@@ -177,7 +185,6 @@ export function useBook(
       // opens the project itself, so fetching it here is a `book_layout` round
       // trip whose result nothing renders before this instance is torn down.
       applyBookState(withGeneratedBook(currentBookState(), result));
-      await loadProjects();
     });
   }
 
@@ -234,7 +241,6 @@ export function useBook(
     await guard(async () => {
       await call("delete_project", { id });
       applyBookState(withProjectDeleted(currentBookState(), id));
-      await loadProjects();
     });
   }
 
@@ -249,13 +255,15 @@ export function useBook(
     await guard(async () => {
       await call("rename_project", { id, name });
       applyBookState(withProjectRenamed(currentBookState(), id, name));
-      await loadProjects();
     });
   }
 
   async function pickOutputDir() {
-    const picked = await open({ directory: true, multiple: false });
-    if (typeof picked === "string") outputDir.value = picked;
+    const picked = await guard(() => open({ directory: true, multiple: false }));
+    if (typeof picked === "string" && picked !== outputDir.value) {
+      outputDir.value = picked;
+      exportResult.value = null;
+    }
   }
 
   async function exportBook() {
@@ -263,12 +271,14 @@ export function useBook(
     const dir = outputDir.value;
     if (projectId === null || !dir) return;
 
+    exportResult.value = null;
     progress.value = initialExportProgress;
+    let listening = true;
     const onEvent = new Channel<ExportEvent>();
     // Tauri's `Channel` has no `addEventListener`, only this settable field.
     // oxlint-disable-next-line unicorn/prefer-add-event-listener
     onEvent.onmessage = (event) => {
-      progress.value = applyExportEvent(progress.value, event);
+      if (listening) progress.value = applyExportEvent(progress.value, event);
     };
 
     await guard(async () => {
@@ -282,11 +292,8 @@ export function useBook(
         outputDir: dir,
         onEvent,
       });
-      // A blocked export wrote nothing and is not part of the project's
-      // history, but the list still reloads: a successful one just changed
-      // the "last export" line this list exists to show.
-      await loadProjects();
     });
+    listening = false;
     progress.value = { ...progress.value, running: false };
   }
 
@@ -306,9 +313,8 @@ export function useBook(
     if (projectId === null) return;
     await guard(async () => {
       layout.value = await call("edit_book", { projectId, edit });
+      exportResult.value = null;
       await loadHistory(projectId);
-      // An edit bumps the project's `updated_at`, which orders the saved list.
-      await loadProjects();
     });
   }
 
@@ -325,8 +331,8 @@ export function useBook(
     if (projectId === null) return;
     await guard(async () => {
       layout.value = await call("step_book", { projectId, step });
+      exportResult.value = null;
       await loadHistory(projectId);
-      await loadProjects();
     });
   }
 
@@ -340,10 +346,10 @@ export function useBook(
     if (projectId === null) return;
     await guard(async () => {
       await loadLayout(projectId);
+      exportResult.value = null;
       // The agent's edits go on the same timeline this screen's do, so
       // they are undone with the same control.
       await loadHistory(projectId);
-      await loadProjects();
     });
   }
 
@@ -356,6 +362,7 @@ export function useBook(
    * that are no longer on screen.
    */
   function reset() {
+    revision += 1;
     recommendation.value = null;
     layout.value = null;
     folderCheck.value = null;
@@ -379,7 +386,6 @@ export function useBook(
     folderCheck,
     history,
     progress,
-    projects,
     outputDir,
     busy,
     error,
@@ -394,7 +400,6 @@ export function useBook(
     editBook,
     stepBook,
     refreshLayout,
-    loadProjects,
     reset,
     reveal,
   };

@@ -104,7 +104,7 @@ describe("analysis jobs", () => {
       }
       if (command === "apply_photo_overrides") return Promise.resolve(["/p/a.jpg"]);
       if (command === "list_drafts") {
-        const rows = [...savedDrafts.values()];
+        const rows = [...savedDrafts.entries()];
         return (holdList ?? Promise.resolve()).then(() => rows);
       }
       if (command === "save_draft") {
@@ -429,6 +429,22 @@ describe("analysis jobs", () => {
       expect(savedNames()).toEqual(["Kyoto"]);
     });
 
+    it("keeps the edited book length until changed, then restores that choice after a restart", async () => {
+      const before = createAnalysisJobs();
+      await before.restoreDrafts();
+      const id = before.startJob({ name: "Trip", folders: ["/p"], pages: 40 });
+      const job = before.find(id)!;
+      expect(job.pages).toBe(40);
+      job.pages = 20;
+      before.addFolders(id, ["/more"]);
+      await before.flushDrafts();
+
+      const after = createAnalysisJobs();
+      await after.restoreDrafts();
+      expect(after.find(id)?.pages).toBe(20);
+      expect(parseSavedDraft('{"id":3,"name":"Old","folders":["/f"]}')?.pages).toBeNull();
+    });
+
     it("brings a draft back after a restart, analyses it again and restores the decisions", async () => {
       const before = createAnalysisJobs();
       await before.restoreDrafts();
@@ -589,6 +605,56 @@ describe("analysis jobs", () => {
       await store.restoreDrafts();
 
       expect(store.jobs.value[0]!.spec).toStrictEqual(fixture.loadsAs);
+    });
+
+    it("protects unreadable rows and a draft started before a failed load recovers", async () => {
+      savedDrafts.set(1, "unreadable");
+      savedDrafts.set(2, JSON.stringify({ id: 2, name: "Old", folders: ["/old"] }));
+      invoke.mockRejectedValueOnce("database busy");
+      const store = createAnalysisJobs();
+      await store.restoreDrafts();
+      expect(store.storageError.value).toBeTruthy();
+      store.startJob({ name: "New", folders: ["/new"] });
+      await store.flushDrafts();
+
+      expect(savedDrafts.get(1)).toBe("unreadable");
+      expect(savedDrafts.size).toBe(3);
+      expect(store.jobs.value.map((job) => job.name).toSorted()).toEqual(["New", "Old"]);
+      expect(store.storageError.value).toBeNull();
+    });
+
+    it("retries a failed save and a failed deletion on flush", async () => {
+      const store = createAnalysisJobs();
+      await store.restoreDrafts();
+      const id = store.startJob({ name: "Trip", folders: ["/trip"] });
+      await store.flushDrafts();
+      invoke.mockRejectedValueOnce("disk full");
+      store.rename(id, "Trip 2");
+      await settle();
+      expect(store.storageError.value).toBeTruthy();
+      expect(savedNames()).toEqual(["Trip"]);
+      await store.flushDrafts();
+      expect(savedNames()).toEqual(["Trip 2"]);
+      expect(store.storageError.value).toBeNull();
+      invoke.mockRejectedValueOnce("locked");
+      store.remove(id);
+      await settle();
+      expect(savedNames()).toEqual(["Trip 2"]);
+      await store.flushDrafts();
+      expect(savedDrafts.size).toBe(0);
+    });
+
+    it("releases streaming data after completion and ignores late batches", async () => {
+      const store = createAnalysisJobs();
+      const id = store.startJob({ name: "Trip", folders: ["/trip"] });
+      const batch: AnalysisEvent = { kind: "batch", photos: [photo("a")], analysed: 1, failed: 0, cached: 0 };
+      runs[0]!.channel.onmessage(batch);
+      expect(store.find(id)!.stream.partialPhotos).toHaveLength(1);
+      runs[0]!.finish(summary(5, "a"));
+      await settle();
+      runs[0]!.channel.onmessage(batch);
+      expect(store.find(id)!.stream.partialPhotos).toEqual([]);
+      expect(store.find(id)!.stream.summary?.photos).toHaveLength(1);
     });
 
     it("skips a saved draft it cannot read", async () => {

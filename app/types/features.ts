@@ -263,23 +263,32 @@ export function eventHashes(
  * hidden event, shift every number when the filter changes, and make a
  * "Similar to …" reason name the wrong event entirely.
  *
- * Takes `groups` already computed by `groupByEvent`, not raw photos, so a
- * caller titling every event in a loop (`SelectPhotos`'s `eventTitles`)
- * groups once and reuses it rather than re-scanning every photo per title.
- * It is still the caller's job to pass the UNFILTERED groups -- this
- * function trusts whatever list it is given.
+ * Build the titles once in unfiltered order. Looking up each group in the
+ * list by id for every header made this quadratic in the number of events.
  */
-export function eventTitle(
+export function eventTitlesById(
   groups: EventGroup[],
   names: Readonly<Record<number, string>>,
-  event: number,
-): string {
-  const index = groups.findIndex((group) => group.eventCluster === event);
-  const named = names[event];
-  if (named !== undefined) return named;
-  const times = (groups[index]?.photos ?? []).flatMap((p) => p.exif?.captureDate ?? []);
-  if (times.length > 0) return dateRange(Math.min(...times), Math.max(...times));
-  return `Event ${index + 1}`;
+): Record<number, string> {
+  const titles: Record<number, string> = {};
+  for (const [index, group] of groups.entries()) {
+    const event = group.eventCluster;
+    const named = names[event];
+    if (named !== undefined) {
+      titles[event] = named;
+      continue;
+    }
+    let first = Infinity;
+    let last = -Infinity;
+    for (const photo of group.photos) {
+      const date = photo.exif?.captureDate;
+      if (date == null) continue;
+      first = Math.min(first, date);
+      last = Math.max(last, date);
+    }
+    titles[event] = first <= last ? dateRange(first, last) : `Event ${index + 1}`;
+  }
+  return titles;
 }
 
 /**

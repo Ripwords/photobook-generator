@@ -3,8 +3,7 @@ import { call } from "~/ipc/commands";
 import {
   eventRowNote,
   folderListLabel,
-  isPlaced,
-  placedCount,
+  placementFilter,
   type EventRow,
   type PageOption,
   type PlaceChapters,
@@ -13,7 +12,7 @@ import {
 import {
   burstSizes,
   eventHashes,
-  eventTitle,
+  eventTitlesById,
   groupByEvent,
   keepers,
   overrideFor,
@@ -96,13 +95,10 @@ const {
 const stage = computed(() => selectStage(job.running, job.error, summary.value));
 
 const kept = computed(() => keepers(photos.value));
-/**
- * Photos the chosen length actually places -- the same membership `isPlaced`
- * checks per tile. Before a recommendation exists this is the cull verdict,
- * same as `kept`; once one exists it is what "In the book" filters to, so
- * the toggle never disagrees with the dimming.
- */
-const placed = computed(() => photos.value.filter((photo) => isPlaced(photo, chosenOption.value)));
+// Build the membership index once per length. Filtering, dimming and
+// counting must agree, including while the first recommendation loads.
+const isPlaced = computed(() => placementFilter(chosenOption.value));
+const placed = computed(() => photos.value.filter(isPlaced.value));
 
 /**
  * Whether photos the book will leave out are shown. On for every new set of
@@ -114,7 +110,6 @@ const showLeftOut = ref(true);
 watch(photoSetId, () => {
   showLeftOut.value = true;
 });
-const visiblePhotos = computed(() => (showLeftOut.value ? photos.value : placed.value));
 
 /** The analysed run's place chapters, fetched once per run whatever the switch says, so the switch knows whether it can do anything. */
 const placeChapters = ref<PlaceChapters | null>(null);
@@ -135,39 +130,17 @@ watch(
 const chapterOverride = computed(() => (job.options.places ? (placeChapters.value?.chapters ?? null) : null));
 const placeNames = usePlaceNames(runId, toRef(() => job.options.places));
 
-const eventGroups = computed(() => groupByEvent(visiblePhotos.value, chapterOverride.value));
+const placedGroups = computed(() => groupByEvent(placed.value, chapterOverride.value));
+const eventGroups = computed(() => showLeftOut.value ? allEventGroups.value : placedGroups.value);
 
-/**
- * Every one of the job's events, grouped once from ALL of `photos` -- never
- * `eventGroups` above, which is the FILTERED list "In the book" thins.
- * `titleOf` and `eventTitles` both read this instead of re-grouping per
- * lookup, so titling every header in the sheet costs one scan of the
- * photos, not one per event.
- */
+// Both the sheet and the Events tab use the full list, so filtering
+// to placed photos never renumbers events or changes date ranges.
 const allEventGroups = computed(() => groupByEvent(photos.value, chapterOverride.value));
+const eventTitles = computed<PlaceNames>(() => eventTitlesById(allEventGroups.value, placeNames.value));
 
-/**
- * The place name when Places is on, else "Event N" numbered among ALL of the
- * job's events, from `allEventGroups` above -- never `eventGroups`, the
- * FILTERED list "In the book" thins. Numbering from a filtered list shifted
- * the number every time the toggle changed and could show "Event 0" for a
- * hidden event; see `eventTitle`. `EventTierControl` and `EventsPanel` call
- * this directly; the sheet's own header title comes from `eventTitles`
- * below, a full map built by calling this once per event, so all three
- * agree -- the sheet's `names` prop used to be the sparse `placeNames`,
- * which left its header numbering the filtered list whenever a chapter had
- * no place name.
- */
 function titleOf(event: number): string {
-  return eventTitle(allEventGroups.value, placeNames.value, event);
+  return eventTitles.value[event] ?? "Unknown event";
 }
-
-/** Every event's title, keyed by cluster id -- see `titleOf`. Passed to `ContactSheet` as `:names` so its own header agrees with `titleOf`'s other callers. */
-const eventTitles = computed<PlaceNames>(() => {
-  const names: Record<number, string> = {};
-  for (const group of allEventGroups.value) names[group.eventCluster] = titleOf(group.eventCluster);
-  return names;
-});
 
 /**
  * Sets (or clears, for "auto") every photo of one event to a tier, written
@@ -183,8 +156,9 @@ function setEventTier(event: number, tier: Tier | "auto") {
 }
 
 /** The event's plan at the chosen length, or `undefined` before one exists. */
+const eventRows = computed(() => new Map(chosenOption.value?.events.map((row) => [row.event, row])));
 function eventRowFor(event: number): EventRow | undefined {
-  return chosenOption.value?.events.find((row) => row.event === event);
+  return eventRows.value.get(event);
 }
 
 /**
@@ -203,23 +177,28 @@ const tierControlReady = computed(() => !(job.options.places && !placeChapters.v
 
 const contactSheet = useTemplateRef("contactSheet");
 /** An events-panel row was clicked: scroll the sheet to that event's header. */
-function revealEvent(event: number) {
+async function revealEvent(event: number) {
+  // A skipped event has no header in the filtered sheet.
+  if (!showLeftOut.value && !eventGroups.value.some((group) => group.eventCluster === event)) {
+    showLeftOut.value = true;
+    await nextTick();
+  }
   contactSheet.value?.revealEvent(event);
 }
 const burstMap = computed<Map<number, number>>(() => burstSizes(photos.value));
 // One hero per event group - the outline and star mark exactly this
 // photo, so it stays meaningful instead of becoming decoration. Chosen from
-// the KEPT photos only: a hero the book does not contain is not a hero.
+// the placed photos only: a hero the book does not contain is not a hero.
 const heroPaths = computed<Set<string>>(
   () =>
     new Set(
-      groupByEvent(kept.value, chapterOverride.value)
+      placedGroups.value
         .map((group) => pickHero(group.photos)?.path)
         .filter((path): path is string => path !== undefined),
     ),
 );
 /** What the chosen length actually places, out of every analysed photo -- drives the toolbar count so it agrees with the tiles' dimming. */
-const placedTotal = computed(() => placedCount(photos.value, chosenOption.value));
+const placedTotal = computed(() => placed.value.length);
 const leftOutCount = computed(() => photos.value.length - placedTotal.value);
 
 function onSetOverride(photo: AnalyzedPhoto, decision: PhotoOverride) {
@@ -251,6 +230,7 @@ const remainingSkeletonCount = computed(() =>
 );
 
 const confirmDiscard = ref(false);
+watch(runId, () => { chosenOption.value = undefined; });
 
 function discard() {
   confirmDiscard.value = false;
@@ -266,7 +246,7 @@ function onGenerated(projectId: number) {
 
 <template>
   <AppHeader
-    :title="job.replacing ? `Editing photos for “${job.replacing.name}”` : job.name"
+    :title="job.replacing ? `Editing photos for “${job.replacing.name}”` : job.name.trim() || 'Untitled photobook'"
     :subtitle="folderLabel"
     :subtitle-title="folderTitle"
   >
@@ -394,18 +374,9 @@ function onGenerated(projectId: number) {
               In the book
             </UButton>
           </UFieldGroup>
-          <p class="min-w-0 truncate text-sm text-muted tabular-nums">
-            <span class="font-medium text-highlighted">{{ placedTotal }}</span> of {{ photos.length }} in the book
+          <p role="status" class="shrink-0 text-sm text-muted tabular-nums">
+            <span class="font-medium text-highlighted">{{ placedTotal }}</span> of {{ photos.length }} <span class="sr-only @min-[34rem]:not-sr-only">in the book</span>
           </p>
-          <!--
-            Measured, not guessed, at md: the toggle is 179px, the count ~131px,
-            the slider group 130px and the two gaps 24px -- 464px in all. The
-            narrowest real surface is this sheet inside the editor's Edit photos
-            panel, 477px at the window's own minWidth of 1100, so everything
-            fits whole at every size the app can reach. Narrower than 26rem the
-            count gives way first, then the slider stands down rather than
-            being clipped.
-          -->
           <div class="ml-auto hidden shrink-0 items-center gap-2 @min-[26rem]:flex">
             <UIcon name="i-lucide-image" class="size-3.5 text-muted" />
             <USlider
@@ -415,14 +386,21 @@ function onGenerated(projectId: number) {
               :step="10"
               size="xs"
               color="neutral"
-              class="w-20"
+              class="w-14 @min-[30rem]:w-20"
               aria-label="Photo size"
             />
             <UIcon name="i-lucide-image" class="size-5 text-muted" />
           </div>
         </div>
 
-        <div class="space-y-8 p-6">
+        <div class="space-y-4 p-6 pt-3">
+          <p v-if="showLeftOut" class="text-sm text-muted">
+            Dimmed photos are left out. Use + to include or − to exclude.
+          </p>
+          <p v-if="summary.failed > 0" role="status" class="flex items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm text-toned">
+            <UIcon name="i-lucide-triangle-alert" class="size-4 shrink-0" />
+            {{ summary.failed }} of {{ summary.total }} files could not be analysed.
+          </p>
           <UAlert
             v-if="overrideError"
             color="error"
@@ -435,16 +413,9 @@ function onGenerated(projectId: number) {
           <UEmpty
             v-if="eventGroups.length === 0"
             icon="i-lucide-image-off"
-            title="No photos were kept"
-            description="Every analyzed photo was flagged as a screenshot, document, or similar non-photo image, or was excluded by you."
-            :actions="[
-              {
-                label: 'Choose different folders',
-                icon: 'i-lucide-folder-open',
-                color: 'primary',
-                onClick: chooseOtherFolders,
-              },
-            ]"
+            title="No photos selected"
+            description="Show all photos to include a photo or change an event’s priority."
+            :actions="[{ label: 'Show all photos', color: 'primary', onClick: () => (showLeftOut = true) }]"
             class="mx-auto max-w-lg"
           />
 
@@ -462,7 +433,7 @@ function onGenerated(projectId: number) {
                 :photo
                 :burst-size="burstMap.get(photo.nearDupCluster) ?? 1"
                 :is-hero="heroPaths.has(photo.path)"
-                :is-kept="isPlaced(photo, chosenOption)"
+                :is-kept="isPlaced(photo)"
                 :override="overrideFor(overrides, photo.hash)"
                 @set-override="onSetOverride(photo, $event)"
               />
@@ -509,6 +480,7 @@ function onGenerated(projectId: number) {
       class="w-96 shrink-0 overflow-y-auto border-l border-default bg-default p-5"
     >
       <GenerateBook
+        v-model:pages="job.pages"
         :photos
         :overrides
         :tiers
@@ -543,7 +515,7 @@ function onGenerated(projectId: number) {
               <ul class="space-y-2 text-sm text-muted">
                 <li class="flex gap-2">
                   <UIcon name="i-lucide-star" class="mt-0.5 size-4 shrink-0 text-highlighted" />
-                  The best photo of each event, outlined.
+                  The highest-ranked selection in each event.
                 </li>
                 <li class="flex gap-2">
                   <UIcon name="i-lucide-circle-plus" class="mt-0.5 size-4 shrink-0 text-highlighted" />
@@ -551,7 +523,7 @@ function onGenerated(projectId: number) {
                 </li>
                 <li class="flex gap-2">
                   <UIcon name="i-lucide-images" class="mt-0.5 size-4 shrink-0 text-highlighted" />
-                  The best of a burst of near-duplicate frames.
+                  Number of similar photos in the burst.
                 </li>
                 <li class="flex gap-2">
                   <UIcon name="i-lucide-info" class="mt-0.5 size-4 shrink-0 text-highlighted" />

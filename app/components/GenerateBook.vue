@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { OVERRIDE_SETTLE_MS } from "~/composables/usePhotoOverrides";
 import { call } from "~/ipc/commands";
 import {
   BRIEF_CAP_RANGE,
@@ -129,13 +130,9 @@ const briefCap = computed({
 
 /** The draft's name, owned by its job so the sidebar shows the same one. */
 const name = defineModel<string>("name", { required: true });
-/**
- * `null` only before the first recommendation arrives -- the watcher below
- * seeds it with the recommended length, so the control is never rendered
- * empty and the user is always overriding a real default rather than
- * choosing from nothing.
- */
-const chosenPages = ref<number | null>(null);
+// Owned by the draft so navigating away, a restart or editing an existing
+// book cannot silently switch the user's length back to the recommendation.
+const chosenPages = defineModel<number | null>("pages", { required: true });
 
 /**
  * The "pick a length and generate" flow needs an analysed photo set to
@@ -255,7 +252,6 @@ watch(
     // them across would leave an "Export" button wired to a book that is no
     // longer on screen.
     reset();
-    chosenPages.value = null;
     if (canGenerate.value) void refreshRecommendation(options.value);
   },
   { immediate: true },
@@ -272,38 +268,45 @@ watch(
 watch(
   [() => overrides, () => tiers, () => options.value],
   () => {
-    if (canGenerate.value) void refreshRecommendation(options.value);
+    if (canGenerate.value) void refreshRecommendation(options.value, OVERRIDE_SETTLE_MS);
   },
 );
 
 watch(recommendation, (next) => {
-  if (next && chosenPages.value === null) chosenPages.value = next.recommendedPages;
+  if (next && (chosenPages.value === null || !optionFor(next, chosenPages.value))) {
+    chosenPages.value = recommendedOption(next)?.pages ?? null;
+  }
 });
 
-// Lets the caller dim the contact sheet by what the chosen length actually
-// places, rather than by the cull verdict alone -- see `isPlaced`.
+// Lets the caller dim the contact sheet by what the chosen length actually places.
 watch(chosenOption, (next) => emit("option", next), { immediate: true });
 
-/**
- * `generate_book` always INSERTs, so regenerating a re-edited selection leaves
- * two rows with the same name unless the old one goes. `deleteProject` here is
- * `useBook`'s, which routes through `withProjectDeleted`; the id being deleted
- * is never the one just generated, so the book state is untouched.
- *
- * A failed delete is swallowed on purpose. We navigate regardless, and this
- * screen unmounts in the same tick, so `useBook.error` never gets a frame to
- * render in -- the user is left with a duplicate row in the library and no
- * explanation. That is the deliberate trade: a duplicate is recoverable by
- * deleting it, and a freshly generated book stranded behind an error alert is
- * not.
- */
+const toast = useToast();
+const generating = ref(false);
+const disabled = computed(() => busy.value || !chosenOption.value || !!overflowMessage.value || !name.value.trim());
+
 async function onGenerate(replace: boolean) {
-  if (pages.value === null || overflowMessage.value !== null) return;
-  await generate(name.value, pages.value, spec.value, options.value);
-  const projectId = generated.value?.projectId;
-  if (projectId === undefined) return;
-  if (replace && replacing) await deleteProject(replacing.id);
-  emit("generated", projectId);
+  if (disabled.value || generating.value || pages.value === null) return;
+  generating.value = true;
+  try {
+    await generate(name.value.trim(), pages.value, spec.value, options.value);
+    const projectId = generated.value?.projectId;
+    if (projectId === undefined) return;
+    // Updating saves a new book before moving the original to the trash.
+    if (replace && replacing) {
+      await deleteProject(replacing.id);
+      if (error.value) {
+        toast.add({
+          title: "New book saved. The original is still in your library.",
+          description: error.value,
+          color: "warning",
+        });
+      }
+    }
+    emit("generated", projectId);
+  } finally {
+    generating.value = false;
+  }
 }
 
 /** Open by the Update button; only its own Update click calls `onGenerate(true)`. */
@@ -335,8 +338,8 @@ async function confirmedUpdate() {
         <slot name="source" />
 
         <div class="space-y-5">
-          <UFormField label="Book name">
-            <UInput v-model="name" :disabled="busy" placeholder="Untitled photobook" class="w-full" />
+          <UFormField label="Book name" :error="!name.trim() && 'Enter a name for this book.'">
+            <UInput v-model="name" :disabled="generating" placeholder="Untitled photobook" class="w-full" />
           </UFormField>
 
           <UFormField label="Length">
@@ -368,7 +371,7 @@ async function confirmedUpdate() {
             v-model="places"
             label="Split chapters by place"
             :description="
-              located === 0 ? 'None of these photos records where it was taken.' : 'A chapter also ends in each new town.'
+              located === 0 ? 'None of these photos records where it was taken.' : 'Apple receives approximate locations to name chapters.'
             "
             color="neutral"
             :disabled="busy || located === 0"
@@ -405,8 +408,8 @@ async function confirmedUpdate() {
             <div class="flex items-center gap-2">
               <span class="size-3 shrink-0 rounded-sm bg-accented ring ring-default" />
               <dt class="flex min-w-0 flex-1 items-center gap-1 text-default">
-                Left out at {{ chosenOption?.pages }} pages
-                <UTooltip text="Good photos this length has no space for. A longer book places more of them.">
+                Skipped or out of room
+                <UTooltip text="Check skipped events or choose a longer book to include more photos.">
                   <UIcon name="i-lucide-info" class="size-4 shrink-0" aria-label="Why photos are left out" />
                 </UTooltip>
               </dt>
@@ -415,8 +418,8 @@ async function confirmedUpdate() {
             <div class="flex items-center gap-2">
               <span class="size-3 shrink-0 rounded-sm bg-elevated ring ring-default" />
               <dt class="flex min-w-0 flex-1 items-center gap-1 text-muted">
-                Repeats and screenshots
-                <UTooltip text="Screenshots and documents, and the extra shots of a near-identical set: the app keeps the best one.">
+                Excluded or filtered out
+                <UTooltip text="Photos you excluded, similar shots, screenshots and documents.">
                   <UIcon name="i-lucide-info" class="size-4 shrink-0" aria-label="What counts as a repeat" />
                 </UTooltip>
               </dt>
@@ -490,7 +493,8 @@ async function confirmedUpdate() {
     >
       <template #body>
         <p class="text-sm text-default">
-          Updating builds the book again from these photos and settings. Changes you made in the
+          Updating rebuilds the book as “{{ name.trim() }}” with {{ pages }} pages
+          <template v-if="shownSpec">at {{ sizeLabel(shownSpec, unit) }}</template>. Changes you made in the
           editor (swapped or replaced photos, crops, layouts, moved boxes, the cover, and photos
           added from disk) are replaced. Its undo history, export history and favourite star
           don&rsquo;t carry over. Files you already exported are not touched.
@@ -498,7 +502,7 @@ async function confirmedUpdate() {
       </template>
       <template #footer>
         <UButton color="neutral" variant="outline" @click="confirmUpdate = false">Cancel</UButton>
-        <UButton color="primary" :loading="busy" @click="confirmedUpdate">Update</UButton>
+        <UButton color="primary" :loading="generating" @click="confirmedUpdate">Update</UButton>
       </template>
     </UModal>
 
@@ -514,24 +518,43 @@ async function confirmedUpdate() {
       v-if="canGenerate"
       class="sticky -bottom-5 z-10 -mx-5 flex flex-col items-start gap-2 border-t border-default bg-default px-5 py-3"
     >
+      <UAlert
+        v-if="error"
+        icon="i-lucide-triangle-alert"
+        color="error"
+        variant="subtle"
+        :title="recommendation ? 'Could not save the book' : 'Could not check the selection'"
+        :description="error"
+        :ui="{ description: 'break-words max-h-24 overflow-y-auto' }"
+      >
+        <template v-if="!recommendation" #actions>
+          <UButton variant="outline" color="neutral" @click="refreshRecommendation(options)">Try again</UButton>
+        </template>
+      </UAlert>
+      <p v-else-if="overflowMessage" role="alert" class="text-sm font-medium text-toned">
+        {{ overflowMessage }}. Exclude some photos or choose a longer book.
+      </p>
+      <p v-else-if="chosenOption?.selectedPaths.length === 0" role="status" class="text-sm font-medium text-toned">
+        All pages will be blank. Use + on a photo to include it.
+      </p>
       <template v-if="replacing">
         <UButton
           block
           icon="i-lucide-book-open"
           color="primary"
-          :loading="busy"
-          :disabled="busy || !recommendation || overflowMessage !== null"
+          :loading="generating"
+          :disabled
           @click="confirmUpdate = true"
         >
-          Update &ldquo;{{ replacing.name }}&rdquo;
+          <span class="truncate">Update &ldquo;{{ replacing.name }}&rdquo;</span>
         </UButton>
         <UButton
           block
           icon="i-lucide-copy-plus"
           color="neutral"
           variant="outline"
-          :loading="busy"
-          :disabled="busy || !recommendation || overflowMessage !== null"
+          :loading="generating"
+          :disabled
           @click="onGenerate(false)"
         >
           Save as a new photobook
@@ -542,37 +565,18 @@ async function confirmedUpdate() {
         block
         icon="i-lucide-book-open"
         color="primary"
-        :loading="busy"
-        :disabled="busy || !recommendation || overflowMessage !== null"
+        :loading="generating"
+        :disabled
         @click="onGenerate(false)"
       >
         Generate book
       </UButton>
     </div>
 
-    <!--
-      A length that cannot hold every photo the user explicitly asked for is
-      a refusal, not a cost -- so it is stated separately from
-      "N would be left out" and it disables the button. The engine will not
-      choose which of their own picks to discard.
-    -->
-    <UAlert
-      v-if="overflowMessage"
-      icon="i-lucide-triangle-alert"
-      color="warning"
-      variant="subtle"
-      title="This length cannot hold everything you picked"
-      :description="`${overflowMessage}. Exclude some photos, or choose a longer book.`"
-    />
-
-    <UAlert
-      v-if="error"
-      icon="i-lucide-triangle-alert"
-      color="error"
-      variant="subtle"
-      title="Something went wrong"
-      :description="error"
-      :ui="{ description: 'break-words' }"
-    />
+    <UModal :open="generating" :dismissible="false" :close="false" title="Saving your photobook…">
+      <template #body>
+        <UProgress :model-value="null" aria-label="Generating book" />
+      </template>
+    </UModal>
   </section>
 </template>

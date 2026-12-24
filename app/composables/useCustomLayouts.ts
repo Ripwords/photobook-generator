@@ -28,6 +28,8 @@ async function attempt<T>(work: () => Promise<T>): Promise<LayoutResult<T>> {
 // One list for the whole app: the library is global, and the Layouts screen
 // and a book's "Save as layout…" must agree on it.
 const layouts = ref<CustomLayout[]>([]);
+// Saves completed during a list request must survive its older snapshot.
+let duringRefresh: Map<string, CustomLayout | null> | undefined;
 const builtins = ref<BuiltinLayout[]>([]);
 /** The size new books get, which the Layouts screen checks against. */
 const defaultSpec = ref<PrintSpec | null>(null);
@@ -38,20 +40,48 @@ const defaultSpec = ref<PrintSpec | null>(null);
  */
 export function useCustomLayouts() {
   async function refresh() {
-    const [mine, shipped, spec] = await Promise.all([
-      call("list_custom_layouts"),
-      call("list_builtin_layouts"),
-      defaultSpec.value ? Promise.resolve(defaultSpec.value) : call("default_print_spec"),
-    ]);
-    layouts.value = mine;
-    builtins.value = shipped;
-    defaultSpec.value = spec;
+    const changes = new Map<string, CustomLayout | null>();
+    duringRefresh = changes;
+    try {
+      const [mine, shipped, spec] = await Promise.all([
+        call("list_custom_layouts"),
+        call("list_builtin_layouts"),
+        defaultSpec.value ? Promise.resolve(defaultSpec.value) : call("default_print_spec"),
+      ]);
+      if (duringRefresh !== changes) return;
+      const byId = new Map(mine.map((layout) => [layout.id, layout]));
+      for (const [id, layout] of changes) {
+        if (layout) byId.set(id, layout);
+        else byId.delete(id);
+      }
+      layouts.value = [...byId.values()];
+      builtins.value = shipped;
+      defaultSpec.value = spec;
+    } finally {
+      if (duringRefresh === changes) duringRefresh = undefined;
+    }
   }
 
-  /** Runs a store command and reloads the list after one that changed it. */
-  async function change<T>(work: () => Promise<T>): Promise<LayoutResult<T>> {
+  // The command returns the saved row. Re-reading the whole library here
+  // could turn a confirmed save into an apparent failure and a duplicate.
+  async function change(work: () => Promise<CustomLayout>) {
     const result = await attempt(work);
-    if (result.ok) layouts.value = await call("list_custom_layouts");
+    if (result.ok) {
+      const row = result.value;
+      duringRefresh?.set(row.id, row);
+      const index = layouts.value.findIndex((layout) => layout.id === row.id);
+      if (index < 0) layouts.value.push(row);
+      else layouts.value[index] = row;
+    }
+    return result;
+  }
+
+  async function remove(id: string) {
+    const result = await attempt(() => call("delete_custom_layout", { id }));
+    if (result.ok) {
+      duringRefresh?.set(id, null);
+      layouts.value = layouts.value.filter((layout) => layout.id !== id);
+    }
     return result;
   }
 
@@ -66,7 +96,7 @@ export function useCustomLayouts() {
       change(() => call("update_custom_layout", { id, shape: plainShape(shape) })),
     rename: (id: string, name: string) => change(() => call("rename_custom_layout", { id, name })),
     duplicate: (id: string) => change(() => call("duplicate_custom_layout", { id })),
-    remove: (id: string) => change(() => call("delete_custom_layout", { id })),
+    remove,
     setAuto: (id: string, auto: boolean) =>
       change(() => call("set_custom_layout_auto", { id, auto })),
     /** Every problem with a shape, at `spec` when given. Never rejects. */

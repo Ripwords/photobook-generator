@@ -12,6 +12,7 @@ const { projects, busy = false, error = null } = defineProps<{
 
 const emit = defineEmits<{
   new: [];
+  reload: [];
   open: [id: number];
   rename: [id: number, name: string];
   delete: [id: number];
@@ -19,9 +20,10 @@ const emit = defineEmits<{
   reveal: [path: string];
 }>();
 
+const { sidebarOpen } = useShell();
 const query = ref("");
-const sort = ref<LibrarySort>("updated");
-const view = ref<"grid" | "list">("grid");
+const sort = useState<LibrarySort>("library-sort", () => "updated");
+const view = useState<"grid" | "list">("library-view", () => "grid");
 
 const shown = computed(() => libraryView(projects, query.value, sort.value));
 const countLabel = computed(() =>
@@ -50,7 +52,7 @@ const steps = [
       <UInput
         v-model="query"
         icon="i-lucide-search"
-        placeholder="Search"
+        placeholder="Search by name or folder"
         aria-label="Search photobooks by name or folder"
         class="w-56"
       />
@@ -83,6 +85,7 @@ const steps = [
           />
         </UTooltip>
       </UFieldGroup>
+      <UButton v-if="!sidebarOpen" icon="i-lucide-plus" @click="emit('new')">New photobook</UButton>
     </template>
   </AppHeader>
 
@@ -95,12 +98,20 @@ const steps = [
         icon="i-lucide-triangle-alert"
         title="Something went wrong"
         :description="error"
+        :actions="[{ label: 'Reload library', color: 'neutral', variant: 'outline', onClick: () => emit('reload') }]"
         :ui="{ description: 'break-words' }"
       />
 
-      <!-- No books yet: the way in, and what happens after it. -->
       <section
-        v-if="projects.length === 0"
+        v-if="busy && projects.length === 0"
+        role="status"
+        class="grid grid-cols-3 gap-6"
+      >
+        <span class="sr-only">Loading photobooks…</span>
+        <USkeleton v-for="n in 3" :key="n" class="aspect-[1.28] rounded-lg" />
+      </section>
+      <section
+        v-else-if="projects.length === 0 && !error"
         class="mx-auto mt-10 max-w-2xl space-y-8 rounded-lg border border-default p-10"
         aria-labelledby="first-book"
       >
@@ -109,9 +120,8 @@ const steps = [
             Create your first photobook
           </h2>
           <p class="max-w-prose text-sm text-muted">
-            PhotobookGen analyses the photos you pick on this Mac: sharpness, faces, colour, and
-            Apple's aesthetic model. It groups bursts and events, then ranks every photo against
-            the others so you can see what's worth printing.
+            Choose a folder of photos to get started. PhotobookGen groups your photos by event
+            and suggests which ones to print. You can change every pick before you generate the book.
           </p>
           <div class="flex items-center gap-3 pt-2">
             <UButton icon="i-lucide-plus" color="primary" @click="emit('new')">
@@ -139,7 +149,7 @@ const steps = [
       </section>
 
       <UEmpty
-        v-else-if="shown.length === 0"
+        v-else-if="shown.length === 0 && !error"
         icon="i-lucide-search-x"
         title="No photobooks match"
         :description="`Nothing is named “${query.trim()}” or made from a folder by that name.`"

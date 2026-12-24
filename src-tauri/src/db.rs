@@ -541,9 +541,10 @@ impl Db {
 
     /// Drafts not yet generated into a book, as the webview saved them. The
     /// JSON is the webview's own record; nothing here reads inside it.
-    pub fn list_drafts(&self) -> rusqlite::Result<Vec<String>> {
-        let mut rows = self.conn.prepare("SELECT json FROM drafts ORDER BY id")?;
-        let drafts = rows.query_map([], |row| row.get(0))?.collect();
+    pub fn list_drafts(&self) -> rusqlite::Result<Vec<(i64, String)>> {
+        // Even an unreadable draft owns its id. Let the webview reserve it.
+        let mut rows = self.conn.prepare("SELECT id, json FROM drafts ORDER BY id")?;
+        let drafts = rows.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect();
         drafts
     }
 
@@ -1593,7 +1594,7 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         db.save_draft(2, r#"{"name":"Bali"}"#).unwrap();
         db.save_draft(1, r#"{"name":"Kyoto"}"#).unwrap();
-        assert_eq!(db.list_drafts().unwrap(), vec![r#"{"name":"Kyoto"}"#, r#"{"name":"Bali"}"#]);
+        assert_eq!(db.list_drafts().unwrap(), vec![(1, r#"{"name":"Kyoto"}"#.to_string()), (2, r#"{"name":"Bali"}"#.to_string())]);
     }
 
     #[test]
@@ -1601,7 +1602,7 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         db.save_draft(1, r#"{"name":"Kyoto"}"#).unwrap();
         db.save_draft(1, r#"{"name":"Kyoto 2026"}"#).unwrap();
-        assert_eq!(db.list_drafts().unwrap(), vec![r#"{"name":"Kyoto 2026"}"#]);
+        assert_eq!(db.list_drafts().unwrap(), vec![(1, r#"{"name":"Kyoto 2026"}"#.to_string())]);
     }
 
     #[test]
@@ -1610,7 +1611,7 @@ mod tests {
         db.save_draft(1, r#"{"name":"Kyoto"}"#).unwrap();
         db.save_draft(2, r#"{"name":"Bali"}"#).unwrap();
         db.delete_draft(1).unwrap();
-        assert_eq!(db.list_drafts().unwrap(), vec![r#"{"name":"Bali"}"#]);
+        assert_eq!(db.list_drafts().unwrap(), vec![(2, r#"{"name":"Bali"}"#.to_string())]);
     }
 
     use super::*;

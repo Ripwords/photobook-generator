@@ -95,3 +95,27 @@ describe("starring a book", () => {
     expect(error.value).toContain("no longer exists");
   });
 });
+
+describe("library refresh", () => {
+  it("keeps the latest list even when an old request finishes last", async () => {
+    const old = Promise.withResolvers<Row[]>();
+    invoke.mockReturnValueOnce(old.promise);
+    const { projects, busy, reload } = useProjects();
+    const first = reload();
+    await reload();
+    expect(busy.value).toBe(true);
+    old.resolve([]);
+    await first;
+    expect(busy.value).toBe(false);
+    expect(projects.value.map((p) => p.id)).toEqual([1, 2]);
+  });
+
+  it("keeps Undo available when deletion succeeds but the list cannot refresh", async () => {
+    const { projects, deleteProject, reload, error } = useProjects();
+    await reload();
+    invoke.mockResolvedValueOnce(null).mockRejectedValueOnce("refresh failed");
+    expect(await deleteProject(1)).toBe(true);
+    expect(projects.value.map((p) => p.id)).toEqual([2]);
+    expect(error.value).toBe("refresh failed");
+  });
+});

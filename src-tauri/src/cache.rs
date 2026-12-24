@@ -107,7 +107,7 @@ pub fn pins(db: &Db, live: impl IntoIterator<Item = String>) -> rusqlite::Result
     let mut under = db.conn.prepare(
         "SELECT hash FROM file_stamps WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2",
     )?;
-    for draft in db.list_drafts()? {
+    for (_, draft) in db.list_drafts()? {
         // The draft is the webview's record. One this cannot read pins
         // nothing, rather than failing every enforcement after it.
         let Ok(draft) = serde_json::from_str::<serde_json::Value>(&draft) else {

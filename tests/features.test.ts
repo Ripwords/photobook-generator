@@ -4,7 +4,7 @@ import {
   basename,
   burstSizes,
   eventHashes,
-  eventTitle,
+  eventTitlesById,
   groupByEvent,
   initialStreamState,
   isFailed,
@@ -244,7 +244,7 @@ describe("eventHashes", () => {
   });
 });
 
-describe("eventTitle", () => {
+describe("eventTitlesById", () => {
   // The whole reason this function exists (I3): numbering must come from
   // ALL of the job's events, not whatever a filter currently shows, so the
   // same event keeps the same number under any filter.
@@ -255,21 +255,21 @@ describe("eventTitle", () => {
       photo({ path: "/p/3.jpg", eventCluster: 3, kept: true }),
     ];
     // Event 3 is "Event 3" over the full set...
-    expect(eventTitle(groupByEvent(all, null), {}, 3)).toBe("Event 3");
+    expect(eventTitlesById(groupByEvent(all, null), {})[3]).toBe("Event 3");
     // ...and still "Event 3" even fed groups a filter has already thinned,
     // as long as those thinned groups are what's passed. This shows the
     // caller must group ALL photos, not that the function itself filters --
     // so this asserts the unfiltered call is what SelectPhotos must make.
     const withoutEvent2 = all.filter((p) => p.kept);
-    expect(eventTitle(groupByEvent(withoutEvent2, null), {}, 3)).not.toBe("Event 3");
-    expect(eventTitle(groupByEvent(withoutEvent2, null), {}, 3)).toBe("Event 2");
+    expect(eventTitlesById(groupByEvent(withoutEvent2, null), {})[3]).not.toBe("Event 3");
+    expect(eventTitlesById(groupByEvent(withoutEvent2, null), {})[3]).toBe("Event 2");
   });
 
   it("prefers a place name over the positional number", () => {
     const all = [photo({ path: "/p/1.jpg", eventCluster: 1 }), photo({ path: "/p/2.jpg", eventCluster: 2 })];
     const groups = groupByEvent(all, null);
-    expect(eventTitle(groups, { 2: "Kyoto" }, 2)).toBe("Kyoto");
-    expect(eventTitle(groups, { 2: "Kyoto" }, 1)).toBe("Event 1");
+    expect(eventTitlesById(groups, { 2: "Kyoto" })[2]).toBe("Kyoto");
+    expect(eventTitlesById(groups, { 2: "Kyoto" })[1]).toBe("Event 1");
   });
 
   // An event without a place name reads as its dates rather than "Event 1".
@@ -282,9 +282,9 @@ describe("eventTitle", () => {
       photo({ path: "/p/4.jpg", eventCluster: 2, exif: { captureDate: null } }),
     ];
     const groups = groupByEvent(all, null);
-    expect(eventTitle(groups, {}, 1)).toBe("12\u201314 Mar 2026");
-    expect(eventTitle(groups, { 1: "Kyoto" }, 1)).toBe("Kyoto");
-    expect(eventTitle(groups, {}, 2)).toBe("Event 2");
+    expect(eventTitlesById(groups, {})[1]).toBe("12\u201314 Mar 2026");
+    expect(eventTitlesById(groups, { 1: "Kyoto" })[1]).toBe("Kyoto");
+    expect(eventTitlesById(groups, {})[2]).toBe("Event 2");
   });
 });
 

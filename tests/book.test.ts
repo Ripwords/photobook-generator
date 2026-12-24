@@ -22,12 +22,11 @@ import {
   optionFor,
   canGenerateAt,
   includeOverflowLabel,
-  isPlaced,
+  placementFilter,
   ownEventCount,
   pageOptionDescription,
   pageOptionLabel,
   photoFunnel,
-  placedCount,
   projectDetailLabel,
   selectionLabel,
   recommendedOption,
@@ -823,18 +822,18 @@ describe("IMPORTABLE", () => {
   });
 });
 
-describe("isPlaced", () => {
+describe("placementFilter", () => {
   const option = { selectedPaths: ["/a.jpg"] } as Pick<PageOption, "selectedPaths"> as PageOption;
   it("dims by the chosen length once there is one", () => {
-    expect(isPlaced({ path: "/a.jpg", kept: true }, option)).toBe(true);
-    expect(isPlaced({ path: "/b.jpg", kept: true }, option)).toBe(false);
+    expect(placementFilter(option)({ path: "/a.jpg", kept: true })).toBe(true);
+    expect(placementFilter(option)({ path: "/b.jpg", kept: true })).toBe(false);
   });
   it("falls back to the cull verdict before a recommendation arrives", () => {
-    expect(isPlaced({ path: "/b.jpg", kept: true }, undefined)).toBe(true);
+    expect(placementFilter(undefined)({ path: "/b.jpg", kept: true })).toBe(true);
   });
 });
 
-describe("placedCount", () => {
+describe("placed photo count", () => {
   // The toolbar's "N placed, M left out" and the "In the book" toggle must
   // agree with what the tiles dim, or the sheet can say "0 left out" while
   // tiles are visibly grayed out. This pins that they read off the same
@@ -847,11 +846,11 @@ describe("placedCount", () => {
 
   it("counts only the photos the chosen length actually places", () => {
     const option = { selectedPaths: ["/a.jpg"] } as Pick<PageOption, "selectedPaths"> as PageOption;
-    expect(placedCount(photos, option)).toBe(1);
+    expect(photos.filter(placementFilter(option)).length).toBe(1);
   });
 
   it("falls back to the cull verdict before a recommendation arrives", () => {
-    expect(placedCount(photos, undefined)).toBe(2);
+    expect(photos.filter(placementFilter(undefined)).length).toBe(2);
   });
 });
 

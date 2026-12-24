@@ -5,12 +5,15 @@ const {
   title,
   subtitle = null,
   subtitleTitle = null,
+  compactSubtitle = false,
 } = defineProps<{
   title: string;
   /** A second line under the title, usually the folders a screen is working over. */
   subtitle?: string | null;
   /** Hover text for the subtitle, for when the subtitle itself is an elision. */
   subtitleTitle?: string | null;
+  /** Give the book name priority when editor controls take up most of the toolbar. */
+  compactSubtitle?: boolean;
 }>();
 
 const { sidebarOpen, toggleSidebar } = useShell();
@@ -24,7 +27,7 @@ const { sidebarOpen, toggleSidebar } = useShell();
   -->
   <header
     data-tauri-drag-region
-    class="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-default bg-default pr-3"
+    class="@container flex h-12 shrink-0 items-center justify-between gap-4 border-b border-default bg-default pr-3"
     :class="sidebarOpen ? 'pl-4' : 'pl-20'"
   >
     <div data-tauri-drag-region class="flex min-w-0 items-center gap-2">
@@ -45,6 +48,7 @@ const { sidebarOpen, toggleSidebar } = useShell();
         <p
           v-if="subtitle"
           class="truncate text-sm text-muted"
+          :class="compactSubtitle && 'hidden @min-[62rem]:block'"
           :title="subtitleTitle ?? undefined"
         >
           {{ subtitle }}

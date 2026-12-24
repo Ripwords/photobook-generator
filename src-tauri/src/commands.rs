@@ -2049,7 +2049,7 @@ async fn with_db<T: Send + 'static>(
 
 /// The drafts saved when the app last quit. See `useAnalysisJobs.restoreDrafts`.
 #[tauri::command]
-pub async fn list_drafts(app: AppHandle) -> Result<Vec<String>, String> {
+pub async fn list_drafts(app: AppHandle) -> Result<Vec<(i64, String)>, String> {
     with_db(app, |db| db.list_drafts()).await
 }
 

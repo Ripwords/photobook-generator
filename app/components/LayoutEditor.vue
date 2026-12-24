@@ -5,6 +5,7 @@ import {
   canvasAspect,
   editorGuides,
   moveBox,
+  plainShape,
   resizeBox,
   SNAP,
   type Guides,
@@ -40,6 +41,10 @@ const { check } = useCustomLayouts();
 
 const shape = ref<LayoutShape>(structuredClone(toRaw(initialShape)));
 const name = ref(initialName);
+// Normalise property order so a move followed by an exact reversal is clean.
+const original = JSON.stringify(plainShape(initialShape));
+const dirty = computed(() => name.value !== initialName || JSON.stringify(plainShape(shape.value)) !== original);
+defineExpose({ dirty });
 const selected = ref<number | null>(shape.value.boxes.length > 0 ? 0 : null);
 const problems = ref<Problem[]>([]);
 
@@ -208,7 +213,7 @@ function save() {
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col">
+  <div :inert="saving" class="flex min-h-0 flex-1 flex-col">
     <header class="flex shrink-0 items-center gap-3 border-b border-default px-4 py-3">
       <UButton icon="i-lucide-arrow-left" color="neutral" variant="ghost" aria-label="Back to layouts" @click="emit('cancel')" />
       <UInput v-model="name" aria-label="Layout name" placeholder="Layout name" class="w-72" @keydown.enter="save" />

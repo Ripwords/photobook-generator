@@ -1,13 +1,7 @@
 /** A tab of the Settings dialog. */
 export type SettingsTab = "general" | "keys" | "about";
 
-/**
- * The window chrome every screen shares: the sidebar and the Settings dialog.
- *
- * There is no guard over leaving a screen. The one screen with unsaved work,
- * a draft's contact sheet, keeps it in `useAnalysisJobs`, so leaving loses
- * nothing.
- */
+/** The window chrome every screen shares. */
 export function useShell() {
   const sidebarOpen = useState("shell-sidebar-open", () => true);
   const settingsOpen = useState("shell-settings-open", () => false);

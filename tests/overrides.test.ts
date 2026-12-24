@@ -183,6 +183,23 @@ describe("usePhotoOverrides", () => {
     );
   });
 
+  it("ignores a reply that arrives during the next click's settle window", async () => {
+    vi.useFakeTimers();
+    const pending = Promise.withResolvers<string[]>();
+    invoke.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(paths("b"));
+    const { photos, busy, setOverride } = usePhotoOverrides(ref([photo("a", true), photo("b", false)]), runId, ref({}));
+    const first = setOverride("a", "exclude");
+    await vi.advanceTimersByTimeAsync(OVERRIDE_SETTLE_MS);
+    const second = setOverride("b", "include");
+    pending.resolve([]);
+    await first;
+    expect(busy.value).toBe(true);
+    expect(photos.value[0]?.kept).toBe(true);
+    await vi.advanceTimersByTimeAsync(OVERRIDE_SETTLE_MS);
+    await second;
+    expect(photos.value.map((p) => p.kept)).toEqual([false, true]);
+  });
+
   /**
    * Clicking through a row of photos must not fire one whole cull per click.
    * Three toggles inside the settle window are one command carrying all
@@ -194,12 +211,12 @@ describe("usePhotoOverrides", () => {
     const { setOverride } = usePhotoOverrides(source, runId, ref<PhotoOverrides>({}));
 
     vi.useFakeTimers();
-    void setOverride("a", "exclude");
-    void setOverride("b", "exclude");
+    const first = setOverride("a", "exclude");
+    const second = setOverride("b", "exclude");
     const last = setOverride("c", "include");
     await vi.advanceTimersByTimeAsync(OVERRIDE_SETTLE_MS);
     vi.useRealTimers();
-    await last;
+    await Promise.all([first, second, last]);
 
     expect(invoke).toHaveBeenCalledTimes(1);
     expect(invoke).toHaveBeenCalledWith("apply_photo_overrides", {

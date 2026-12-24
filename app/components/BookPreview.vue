@@ -461,6 +461,19 @@ const leftOut = computed(() =>
   })),
 );
 
+const openings = useTemplateRef("openings");
+const tray = useTemplateRef("tray");
+
+function jumpTo(target?: HTMLElement | null) {
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: "start" });
+}
+
+defineExpose({
+  showBlankPage: () => jumpTo(openings.value?.querySelector<HTMLElement>("[data-blank]")),
+  showLeftOut: () => jumpTo(tray.value),
+});
+
 /** A left-out photo pressed: dragged, it can replace a photo, join a page or go on the cover. */
 function onTrayPointerDown(event: PointerEvent, photo: (typeof leftOut.value)[number]) {
   if (busy) return;
@@ -598,11 +611,13 @@ function onTrayPointerDown(event: PointerEvent, photo: (typeof leftOut.value)[nu
         @spine="onSpine"
       />
       <UContextMenu :items="photoMenu" :disabled="busy">
-      <ol class="space-y-10" @contextmenu.capture="onContextMenu">
+      <ol ref="openings" class="space-y-10" @contextmenu.capture="onContextMenu">
         <li
           v-for="spread in spreads"
           :id="spread.chapter ? `chapter-${spread.chapter.number}` : undefined"
           :key="spread.key"
+          tabindex="-1"
+          :data-blank="spread.left?.blank || spread.right?.blank ? '' : undefined"
           class="scroll-mt-16 space-y-2.5"
         >
           <BookChapterHeader
@@ -755,13 +770,12 @@ function onTrayPointerDown(event: PointerEvent, photo: (typeof leftOut.value)[nu
 
       <BookPageViewer v-if="viewing !== null" v-model:index="viewing" :layout />
 
-      <div v-if="leftOut.length > 0" class="space-y-2 border-t border-default pt-5">
+      <div v-if="leftOut.length > 0" ref="tray" tabindex="-1" class="scroll-mt-16 space-y-2 border-t border-default pt-5">
         <h4 class="text-sm font-semibold text-highlighted">
           Left out <span class="font-normal text-muted tabular-nums">{{ leftOut.length }}</span>
         </h4>
         <p class="text-sm text-muted">
-          Culled, trimmed to fit the page count, or not placeable in any template. Drag one onto a
-          photo to replace it, onto a page's empty space to add it there, or onto the cover.
+          Drag a photo onto an empty space, onto the cover, or over another photo to replace it.
         </p>
         <ul class="flex flex-wrap gap-2">
           <li

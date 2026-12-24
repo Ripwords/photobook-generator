@@ -23,7 +23,6 @@ export function usePrintSpecCheck(projectId: Ref<number | null>, proposal: Ref<P
   // Only the newest request may land: a slow answer about an older spec
   // would enable Apply for numbers no longer on screen.
   let latest = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
 
   async function run(generation: number) {
     const p = proposal.value;
@@ -38,15 +37,18 @@ export function usePrintSpecCheck(projectId: Ref<number | null>, proposal: Ref<P
 
   watch(
     [proposal, projectId],
-    () => {
+    (_, __, onCleanup) => {
       const generation = ++latest;
-      clearTimeout(timer);
       if (!proposal.value.ok) {
         state.value = { status: "idle" };
         return;
       }
       state.value = { status: "checking" };
-      timer = setTimeout(() => void run(generation), SPEC_CHECK_SETTLE_MS);
+      const timer = setTimeout(() => void run(generation), SPEC_CHECK_SETTLE_MS);
+      onCleanup(() => {
+        clearTimeout(timer);
+        latest += 1;
+      });
     },
     { immediate: true },
   );
